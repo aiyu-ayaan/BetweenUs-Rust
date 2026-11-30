@@ -62,6 +62,8 @@ cargo clippy --workspace -- -D warnings
 
 ## Working rules
 
+- Run the `/betweenus` skill (`.claude/skills/betweenus/`) before any change: it
+  holds the doc, tracking, verification and commit steps.
 - Track work on the Aiyu Dev Board (repo `aiyu-ayaan/BetweenUs-Rust`); keep
   `development/TODO.md` in sync. Close issues with `Closes #N` in commits.
 - Commits: conventional style (`feat(server): ...`), no AI attribution or
