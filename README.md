@@ -61,7 +61,7 @@ flowchart LR
 |---|---|
 | `crates/bu-proto` | Shared wire types: REST request/response bodies, gateway frames, `utoipa` schemas |
 | `crates/bu-server` | All server services in one binary (`BU_SERVICES` selects mounted routers) |
-| `crates/bu-crypto` | *(Phase 2)* Account vault, key wraps, X25519 + XChaCha20-Poly1305 sealing (compiles to WASM) |
+| `crates/bu-crypto` | Account vault, key wraps, X25519 + XChaCha20-Poly1305 sealing (compiles to WASM) |
 | `crates/bu-client` | *(Phase 2)* REST + WebSocket gateway client, vault open on sign-in, local cache, P2P signaling |
 | `crates/bu-app` | *(Phase 3)* Dioxus 0.7 UI (`desktop` and `web` features) |
 | `deploy/edge/` | Edge VM compose stack for `coturn` (STUN + fallback relay) |
