@@ -74,5 +74,7 @@ cargo clippy --workspace -- -D warnings
   co-author trailers.
 - Update the matching doc in `development/docs/` in the same commit as a design change.
 - Use CodeGraph (`codegraph_explore`) once a `.codegraph/` index exists.
+- Server work: load `ecc:backend-patterns`, `ecc:rust-patterns`, `ecc:postgres-patterns`
+  (and the others listed in the `/betweenus` skill); run `ecc:rust-reviewer` after.
 - UI work: follow `development/docs/UI.md` tokens; use the `ui-ux-pro-max` and
   `frontend-design` skills.

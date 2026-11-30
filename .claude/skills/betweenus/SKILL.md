@@ -81,6 +81,23 @@ must see publishes a gateway event on the bus.
 
 Do not claim done without the commands' output.
 
+### ECC skills and reviewers
+
+Load the matching ECC skills before writing code, and run the reviewers after:
+
+| Work | Skills (Skill tool) | Reviewer agent after the change |
+|---|---|---|
+| Any server code | `ecc:backend-patterns`, `ecc:rust-patterns` | `ecc:rust-reviewer` |
+| Schema, migrations, queries | `ecc:postgres-patterns`, `ecc:database-migrations` | `ecc:database-reviewer` |
+| REST endpoints, error shapes, pagination | `ecc:api-design` | |
+| Auth, OAuth, crypto, input handling | `ecc:security-review` | `ecc:security-reviewer` |
+| Tests | `ecc:rust-testing` | |
+| Build or clippy failures | `ecc:rust-build` | `ecc:rust-build-resolver` |
+
+Where an ECC skill conflicts with a fixed decision in `CLAUDE.md` or this file,
+the repo wins. Examples: ids stay UUIDv7 (time-ordered) rather than `bigint`;
+rate limits stay in memory in monolith mode and move to Valkey when split.
+
 ## 5. Commit
 
 - Conventional style with scope: `feat(server): ...`, `fix(proto): ...`,
