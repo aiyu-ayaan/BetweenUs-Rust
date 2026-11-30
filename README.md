@@ -142,6 +142,17 @@ docker compose up -d --build
 The databases are published on `127.0.0.1` only (5432, 6379). There is no client
 to run yet; use the Swagger UI. In `.env`, quote values that contain spaces.
 
+#### Demo users
+
+```bash
+scripts/demo-users.sh      # test1@betweenus.com
+scripts/demo-users.sh 5    # test1@betweenus.com … test5@betweenus.com
+```
+
+**All demo users have the password `Admin@123`.** Sign in with the email or the
+username (`test1`, `test2`, …). The script talks to the local server only. The
+password is public, so never create demo users on a server other people can reach.
+
 ### 3. Production: Cloudflare Tunnel + Edge VM
 
 On the home server (after setting `CLOUDFLARE_TUNNEL_TOKEN` and `BU_PUBLIC_URL` in `.env`):
