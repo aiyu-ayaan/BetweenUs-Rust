@@ -60,6 +60,11 @@ UUID bytes.
 | Message | envelope in §7; AAD `channel_id \|\| epoch` |
 | ECDH to key | `HKDF-SHA256(salt = ephemeral pub \|\| recipient pub, ikm = shared secret, info)`; an all-zero shared secret is refused |
 
+Passwords and passphrases are Unicode NFC-normalized before Argon2id (clients
+send the same normalized password to `auth`). Salt: 16 random bytes. A factor is
+opened only if its parameters are within m = 65 536–262 144 KiB, t = 3–10,
+p = 1–4, so a server cannot make a client allocate unbounded memory.
+
 ## 3. Pieces
 
 | Piece | Where it lives | Who can read it |
