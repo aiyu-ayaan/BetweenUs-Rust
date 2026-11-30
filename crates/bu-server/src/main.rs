@@ -8,7 +8,12 @@ use tracing_subscriber::EnvFilter;
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     // Docker passes env vars directly; a local `.env` is optional.
-    let _ = dotenvy::dotenv();
+    // A broken one must not load halfway. The parser error quotes the line, which may be a secret.
+    if let Err(e) = dotenvy::dotenv()
+        && !e.not_found()
+    {
+        anyhow::bail!("cannot read .env: quote values that contain spaces");
+    }
     tracing_subscriber::fmt()
         .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
         .init();

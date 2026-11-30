@@ -135,10 +135,12 @@ docker compose up -d --build
 ### 2. Local Server Development (without rebuilding the Docker image)
 
 ```bash
-scripts/init-env.sh                 # once, if .env does not exist yet
-docker compose up -d postgres redis # published on 127.0.0.1 only (5432, 6379)
-cargo run -p bu-server              # reads .env, runs migrations, listens on :8080
+./run.sh        # creates .env if missing, starts Postgres + Redis, runs bu-server on :8080
+./run.sh stop   # stops Postgres + Redis
 ```
+
+The databases are published on `127.0.0.1` only (5432, 6379). There is no client
+to run yet; use the Swagger UI. In `.env`, quote values that contain spaces.
 
 ### 3. Production: Cloudflare Tunnel + Edge VM
 

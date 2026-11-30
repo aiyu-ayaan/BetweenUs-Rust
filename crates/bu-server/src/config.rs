@@ -216,3 +216,14 @@ impl Config {
         self.services.contains(&service)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn env_example_parses() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.env.example");
+        for line in dotenvy::from_path_iter(path).unwrap() {
+            line.unwrap();
+        }
+    }
+}
