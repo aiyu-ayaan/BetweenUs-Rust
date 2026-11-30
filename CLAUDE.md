@@ -37,7 +37,9 @@ Planned crates (ARCHITECTURE §2): `bu-proto`, `bu-crypto`, `bu-client`,
 - Text is hybrid: P2P data channel when online, always also stored on the server
   as ciphertext so every device syncs history.
 - One binary runs all services; `BU_SERVICES` selects a subset to split later.
-- Postgres is the only required store. Valkey only when the gateway is multi-node.
+- Postgres and Redis are both required from the start, in monolith and split mode.
+  Postgres is the only durable store; Redis holds only rebuildable state (event
+  bus, presence, voice states, rate limits), so it needs no volume.
 - Media storage: `BU_STORAGE=local` (host path) or `s3` (any S3-compatible), via `object_store`.
 - UI: Dioxus 0.7 (DOM on web, webview on desktop, app logic native on desktop).
   Desktop video uses the native media engine; encoded frames decode in the
@@ -58,8 +60,8 @@ Planned crates (ARCHITECTURE §2): `bu-proto`, `bu-crypto`, `bu-client`,
 
 ```bash
 scripts/init-env.sh                     # .env with random secrets + data/ folders
-docker compose up -d                    # server + postgres
-docker compose up -d postgres && cargo run -p bu-server   # local dev without the image
+docker compose up -d                    # server + postgres + redis
+docker compose up -d postgres redis && cargo run -p bu-server   # local dev without the image
 docker compose --profile tunnel up -d   # plus cloudflared
 # tests need Postgres on :55432
 docker compose -f docker-compose.test.yml up -d

@@ -11,6 +11,7 @@ fi
 
 rand() { openssl rand -hex 32; }
 db_password="$(openssl rand -hex 16)"
+redis_password="$(openssl rand -hex 16)"
 
 sed \
   -e "s|^BU_JWT_SECRET=.*|BU_JWT_SECRET=$(rand)|" \
@@ -19,6 +20,8 @@ sed \
   -e "s|^BU_TURN_SECRET=.*|BU_TURN_SECRET=$(rand)|" \
   -e "s|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=${db_password}|" \
   -e "s|^DATABASE_URL=.*|DATABASE_URL=postgres://betweenus:${db_password}@localhost:5432/betweenus|" \
+  -e "s|^REDIS_PASSWORD=.*|REDIS_PASSWORD=${redis_password}|" \
+  -e "s|^REDIS_URL=.*|REDIS_URL=redis://:${redis_password}@localhost:6379|" \
   -e "s|^BU_UID=.*|BU_UID=$(id -u)|" \
   -e "s|^BU_GID=.*|BU_GID=$(id -g)|" \
   .env.example > .env
@@ -28,6 +31,6 @@ chmod 600 .env
 mkdir -p data/media data/logs data/postgres data/backups
 
 echo "Wrote .env and data/. Next:"
-echo "  docker compose up -d --build        # server + Postgres on http://localhost:8080"
-echo "  or: docker compose up -d postgres && cargo run -p bu-server"
+echo "  docker compose up -d --build        # server + Postgres + Redis on http://localhost:8080"
+echo "  or: docker compose up -d postgres redis && cargo run -p bu-server"
 echo "Back up BU_ESCROW_KEY outside the database backups (ENCRYPTION.md §1)."

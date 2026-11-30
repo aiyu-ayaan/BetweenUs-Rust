@@ -54,7 +54,7 @@ crates/
     src/media/             encrypted attachment blobs (local disk or S3)
     src/search/            directory search: users, channels (metadata)
     src/admin/             admin panel API: sign-in providers, users, password reset, settings, SMTP
-    src/bus.rs             event bus (in-process; Valkey pub/sub when split)
+    src/bus.rs             event bus (Redis pub/sub)
 development/
   TODO.md                  roadmap and task list (mirrors the GitHub board)
   docs/                    design documents (this folder)
@@ -77,7 +77,7 @@ development/
  ┌──────────────── bu-server (one binary) ────────────┐
  │ auth   api   gateway   media   search              │
  │   └─────┴───────┴────── bus ──────┘                │
- │         Postgres                Valkey (optional)  │
+ │         Postgres                Redis              │
  └────────────────────────────────────────────────────┘
 ```
 
@@ -94,8 +94,13 @@ development/
 
 ## 4. Data model
 
-Postgres is the store of record. Valkey is optional: in monolith mode an
-in-process bus and in-memory presence are enough.
+Postgres is the store of record. Redis is required too, from the start: it holds
+the event bus, presence, voice states and rate limit counters. All of that can be
+rebuilt, so Redis runs without persistence and a restart loses nothing durable.
+One code path serves monolith and split mode.
+
+Not wired yet: `bu-server` still uses an in-process bus and in-memory presence
+(#11); rate limits are not built (#15).
 
 Why Postgres over SQLite: services can split across processes and hosts, it has
 `LISTEN/NOTIFY`, trigram search for the directory, and solid concurrent writes.
@@ -158,8 +163,8 @@ Details in [ENCRYPTION.md](ENCRYPTION.md); sign-in in [AUTH.md](AUTH.md).
 | media | `media` | encrypted blob upload and download; `BU_STORAGE=local` or `s3` | disk or any S3-compatible store |
 | search | `search` | user, guild and channel directory search (metadata only) | stateless |
 
-All services share Postgres. When the gateway runs on more than one node,
-`VALKEY_URL` enables pub/sub on the bus so events reach every node.
+All services share Postgres and Redis (`REDIS_URL`). Redis pub/sub carries bus
+events to every gateway node.
 
 ## 7. Performance budget
 
@@ -173,7 +178,7 @@ All services share Postgres. When the gateway runs on more than one node,
 
 ## 8. Deployment
 
-- Docker only: `docker compose up -d` runs `bu-server` and Postgres. Every
+- Docker only: `docker compose up -d` runs `bu-server`, Postgres and Redis. Every
   storage location is a host path in `.env` (see [DEPLOYMENT.md](DEPLOYMENT.md)).
 - Reference setup: app and database on a home server, published through
   Cloudflare Tunnel; a small public VM runs STUN + the fallback relay (UDP

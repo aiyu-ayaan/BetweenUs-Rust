@@ -7,7 +7,7 @@ next to `docker-compose.yml`.
 
 | File | Where | Services |
 |---|---|---|
-| `docker-compose.yml` | home server | `server` (bu-server + web client), `postgres`, `cloudflared` |
+| `docker-compose.yml` | home server | `server` (bu-server + web client), `postgres`, `redis`, `cloudflared` |
 | `deploy/edge/docker-compose.yml` | public edge VM | `coturn` (STUN + fallback relay) |
 | `docker-compose.test.yml` | dev machine | throwaway `postgres` on `:55432` for `cargo test` |
 
@@ -15,7 +15,7 @@ next to `docker-compose.yml`.
 
 ```bash
 scripts/init-env.sh              # .env with random secrets, BU_UID/BU_GID = you, data/ folders
-docker compose up -d --build     # server + Postgres; http://localhost:8080, Swagger at /api/docs
+docker compose up -d --build     # server + Postgres + Redis; http://localhost:8080, Swagger at /api/docs
 ```
 
 The first account registered becomes the server admin.
@@ -23,18 +23,22 @@ The first account registered becomes the server admin.
 Developing the server without rebuilding the image:
 
 ```bash
-docker compose up -d postgres    # published on 127.0.0.1:BU_POSTGRES_PORT only
+docker compose up -d postgres redis   # published on 127.0.0.1 only
 cargo run -p bu-server           # reads .env; DATABASE_URL points at localhost
 ```
 
-- `DATABASE_URL` in `.env` is for `cargo run`; inside compose the server always
-  connects to the `postgres` service.
+- `DATABASE_URL` and `REDIS_URL` in `.env` are for `cargo run`; inside compose
+  the server always connects to the `postgres` and `redis` services.
+- Upgrading an older `.env`: add `REDIS_PASSWORD`, `REDIS_URL` and
+  `BU_REDIS_PORT` from `.env.example`. Compose refuses to start without
+  `REDIS_PASSWORD`.
 - The server container runs as `BU_UID:BU_GID`, so it can write `data/` on your
   machine. On a server, leave the default 10001 and `chown` the data paths.
 
 ## 2. Storage locations
 
-Every persistent location is a host path set in `.env`. Point any of them at any
+Redis keeps nothing on disk (no persistence, `/data` is tmpfs), so it has no
+path. Every persistent location is a host path set in `.env`. Point any of them at any
 disk or directory; containers always see the same internal path.
 
 | `.env` key | Default host path | Container path | Contents |
@@ -69,15 +73,15 @@ mkdir -p "$BU_MEDIA_PATH" "$BU_LOG_PATH" && sudo chown -R 10001:10001 "$BU_MEDIA
 
 ```bash
 scripts/init-env.sh         # or cp .env.example .env and fill in secrets; set paths
-docker compose --profile tunnel up -d   # server, postgres, cloudflared
+docker compose --profile tunnel up -d   # server, postgres, redis, cloudflared
 docker compose logs -f server
 ```
 
 - Cloudflare Tunnel: create a tunnel in the Cloudflare dashboard, set
   `CLOUDFLARE_TUNNEL_TOKEN`, and route your hostname to `http://server:8080`.
   No ports open on the home router.
-- Without Cloudflare: `docker compose up -d` (no profile) starts only server and
-  postgres; put any TLS proxy in front of port `BU_HTTP_PORT`.
+- Without Cloudflare: `docker compose up -d` (no profile) starts only server,
+  postgres and redis; put any TLS proxy in front of port `BU_HTTP_PORT`.
 
 ## 4. Edge VM (STUN + relay)
 

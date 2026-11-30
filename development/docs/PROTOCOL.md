@@ -19,7 +19,7 @@ Interactive docs: Swagger UI at `/api/docs`, spec at `/api/openapi.json`
 - Errors: `{"code": "not_found", "message": "..."}` with the matching HTTP status.
 - Pagination: `?before=<message id>` or `?after=<message id>`, `&limit=50`
   (max 100), newest first.
-- Rate limits per user and per IP (token bucket, in memory; Valkey when split).
+- Rate limits per user and per IP (token bucket in Redis).
 
 ## 2. Endpoints by service
 
@@ -247,5 +247,6 @@ gets `ready` and fetches history pages after its last known message id.
 
 Every write publishes `{audience, event}`, where the audience is a user, a
 guild or a channel (DM recipients). Gateway nodes subscribe and push to
-matching sockets. Monolith mode uses an in-process `tokio::sync::broadcast`;
-with `VALKEY_URL` set, the bus uses the Valkey pub/sub channel `bu:events`.
+matching sockets. The bus is the Redis pub/sub channel `bu:events`
+(`REDIS_URL`), in monolith and split mode alike. Until #11 lands the server uses
+an in-process `tokio::sync::broadcast`.

@@ -14,7 +14,7 @@ Self-hostable, end-to-end encrypted chat and calling app with a Discord-style la
 - **Direct P2P media, no SFU:** WebRTC peer connections prefer LAN/IPv6, UPnP/NAT-PMP, and STUN hole punching. A self-hosted `coturn` relay is an opt-in fallback only, and DTLS fingerprints are HMAC-authenticated with the channel key so neither the server nor the relay can intercept calls.
 - **Hybrid text:** Live messages travel over a P2P data channel when peers are online and are always persisted on the server as ciphertext so every device syncs history.
 - **One binary, monolith or split:** `bu-server` runs every service in a single process by default. Set `BU_SERVICES=auth,gateway,...` to split services across hosts without code changes.
-- **Docker-only deployment:** Home server runs `bu-server`, Postgres, and optional `cloudflared` (Cloudflare Tunnel); a tiny public edge VM runs `coturn` for UDP STUN/TURN.
+- **Docker-only deployment:** Home server runs `bu-server`, Postgres, Redis, and optional `cloudflared` (Cloudflare Tunnel); a tiny public edge VM runs `coturn` for UDP STUN/TURN.
 - **Self-hostable admin panel & auth:** Email/username + password by default, plus admin-configured GitHub/Google OAuth, email domain allowlists, registration modes, forced password resets, and audit logs.
 - **Interactive API docs:** OpenAPI 3.1 spec at `/api/openapi.json` and offline-vendored Swagger UI at `/api/docs` generated directly from code with `utoipa`.
 
@@ -36,7 +36,7 @@ flowchart LR
         SRV["bu-server (single binary)<br/>auth · e2ee · api · gateway<br/>media · search · admin · bus"]
         PG[("Postgres 17<br/>(ciphertext + metadata)")]
         BLOB[("Media Store<br/>Local Disk or S3")]
-        VK[("Valkey<br/>(optional multi-node bus)")]
+        RD[("Redis<br/>(event bus, presence, rate limits)")]
     end
 
     subgraph Edge["Public Edge VM (deploy/edge/)"]
@@ -50,7 +50,7 @@ flowchart LR
     CFD --> SRV
     SRV --> PG
     SRV --> BLOB
-    SRV -.-> VK
+    SRV --> RD
     C1 -.->|"UDP 3478 (STUN / fallback relay)"| TURN
     C2 -.->|"UDP 3478 (STUN / fallback relay)"| TURN
 ```
@@ -101,7 +101,7 @@ Cloudflare Tunnel exposes the home server over HTTPS/WSS with no open router por
 | Layer | Technology |
 |---|---|
 | **Server** | Rust, `axum`, `tokio`, `sqlx` (runtime queries, no ORM), `utoipa` + `utoipa-swagger-ui` |
-| **Database & Bus** | PostgreSQL 17 (`pg_trgm`, UUIDv7 IDs); in-process `tokio::sync::broadcast` bus (optional Valkey pub/sub for multi-node) |
+| **Database & Bus** | PostgreSQL 17 (`pg_trgm`, UUIDv7 IDs); Redis 8 for event bus, presence and rate limits (server wiring pending, `#11`) |
 | **Media Storage** | `object_store` — local host directory (`BU_STORAGE=local`) or any S3-compatible store (`BU_STORAGE=s3`: AWS, MinIO, R2, B2, Wasabi) |
 | **Auth & Crypto** | Argon2id, HS256 JWT + SHA-256 rotating refresh tokens, XChaCha20-Poly1305 (`BU_SECRETS_KEY` / `BU_ESCROW_KEY`), X25519 |
 | **Client & UI** | Dioxus 0.7 (DOM via WASM on web; native Rust + webview on desktop) |
@@ -123,7 +123,7 @@ Cloudflare Tunnel exposes the home server over HTTPS/WSS with no open router por
 # Generate .env with random secrets, your UID/GID, and data/ directories
 scripts/init-env.sh
 
-# Build and start bu-server + Postgres on http://localhost:8080
+# Build and start bu-server + Postgres + Redis on http://localhost:8080
 docker compose up -d --build
 ```
 
@@ -136,7 +136,7 @@ docker compose up -d --build
 
 ```bash
 scripts/init-env.sh                 # once, if .env does not exist yet
-docker compose up -d postgres       # Postgres published on 127.0.0.1:5432 only
+docker compose up -d postgres redis # published on 127.0.0.1 only (5432, 6379)
 cargo run -p bu-server              # reads .env, runs migrations, listens on :8080
 ```
 
@@ -179,7 +179,7 @@ All services read a single `.env` file (see [`.env.example`](.env.example) for t
 | **Server** | `BU_SERVICES`, `BU_HTTP_PORT`, `BU_PUBLIC_URL`, `BU_OPEN_REGISTRATION`, `BU_MAX_UPLOAD_MIB` | Service subset (`all` or comma list), public URL, default registration policy, upload cap |
 | **Secrets** | `BU_JWT_SECRET`, `BU_SECRETS_KEY`, `BU_ESCROW_KEY` | Access JWT signing, admin-panel secret sealing (OAuth/SMTP), vault escrow key (keep out of DB backups) |
 | **Storage** | `BU_STORAGE` (`local` \| `s3`), `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_PRESIGNED_DOWNLOADS` | Encrypted attachment blob backend |
-| **Database & Bus** | `DATABASE_URL`, `POSTGRES_*`, `VALKEY_URL` | Postgres connection and optional Valkey pub/sub for multi-node gateway |
+| **Database & Bus** | `DATABASE_URL`, `POSTGRES_*`, `REDIS_URL`, `REDIS_PASSWORD`, `BU_REDIS_PORT` | Postgres and Redis connections |
 | **Tunnel & Media** | `CLOUDFLARE_TUNNEL_TOKEN`, `BU_STUN_URL`, `BU_TURN_ENABLED`, `BU_TURN_URL`, `BU_TURN_SECRET`, `BU_EDGE_PUBLIC_IP` | Cloudflare Tunnel and edge `coturn` STUN/TURN credentials |
 | **SMTP** | `SMTP_HOST`, `SMTP_PORT`, `SMTP_TLS`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM` | Optional email defaults (overridden by admin panel settings) |
 
@@ -200,7 +200,7 @@ Tracked in [`development/TODO.md`](development/TODO.md) and on the [Aiyu Dev Boa
   - [x] WebSocket gateway (identify, heartbeat, fan-out, presence, typing, send/ack) and P2P call signaling relay (`#9`, `#10`)
   - [x] Chunked encrypted media uploads and `Range` downloads (`BU_STORAGE=local` or `s3`) (`#12`)
   - [x] OpenAPI 3.1 spec (`/api/openapi.json`) and offline Swagger UI (`/api/docs`) (`#27`)
-  - [ ] Remaining Phase 1: Dockerfile/compose log path polish (`#3`), Valkey bus (`#11`), directory search (`#13`), TURN credentials (`#14`), rate limits & structured logs (`#15`), full integration test suite (`#16`, 39 tests passing so far), backup/restore script (`#17`), admin settings & SMTP (`#22`, `#23`), user relationships (`#26`)
+  - [ ] Remaining Phase 1: Dockerfile/compose log path polish (`#3`), Redis bus and presence (`#11`), directory search (`#13`), TURN credentials (`#14`), rate limits & structured logs (`#15`), full integration test suite (`#16`, 39 tests passing so far), backup/restore script (`#17`), admin settings & SMTP (`#22`, `#23`), user relationships (`#26`)
 - **Phase 2 — Client core & crypto (`#18`):** `bu-crypto` (vault, wraps, sealing) and `bu-client` (REST + gateway + sync)
 - **Phase 3 — Desktop & web UI (`#19`):** Dioxus 0.7 app shell, chat, settings, admin panel
 - **Phase 4 — P2P media (`#20`):** WebRTC signaling with `fp_mac`, web + native `str0m` engines, WebCodecs spike (`#24`), calls, 1080p screen share, watch-together

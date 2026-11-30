@@ -96,7 +96,7 @@ Load the matching ECC skills before writing code, and run the reviewers after:
 
 Where an ECC skill conflicts with a fixed decision in `CLAUDE.md` or this file,
 the repo wins. Examples: ids stay UUIDv7 (time-ordered) rather than `bigint`;
-rate limits stay in memory in monolith mode and move to Valkey when split.
+rate limits live in Redis.
 
 ## 5. Commit
 

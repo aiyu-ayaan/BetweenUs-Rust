@@ -29,7 +29,7 @@ Design docs: [docs/](docs/). Start with [ARCHITECTURE.md](docs/ARCHITECTURE.md).
 - [x] api: read receipts, seen by / seen at (#28)
 - [x] gateway: WebSocket JSON frames, identify, heartbeat, fan-out, presence, typing, send and ack (#9)
 - [x] gateway: call signaling relay (#10)
-- [ ] event bus: in-process, Valkey pub/sub for multi-node (#11)
+- [ ] Redis: event bus pub/sub, presence and voice states (compose service done, server wiring pending) (#11)
 - [x] media: chunked upload, Range download; `BU_STORAGE=local` or `s3` (#12)
 - [ ] search: user and channel directory (pg_trgm) (#13)
 - [x] OpenAPI spec and Swagger UI at `/api/docs` (#27)
