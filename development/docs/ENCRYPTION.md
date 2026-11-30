@@ -215,8 +215,9 @@ so new wraps use a key it never had.
 
 Signaling (SDP, ICE, hangup) travels in `signal` gateway frames. Each SDP
 carries `fp_mac = HMAC-SHA256(call key, DTLS fingerprint)`, where the call key
-is `HKDF-SHA256(channel key, info: call-fingerprint)` for the DM or voice
-channel. The far peer checks it before media flows, so the server cannot swap in
+is `HKDF-SHA256(channel key, no salt, info: call-fingerprint)` for the DM or
+voice channel. The MAC covers the SDP fingerprint value trimmed and
+ASCII-lowercased, and `fp_mac` is base64. The far peer checks it before media flows, so the server cannot swap in
 its own fingerprint unless it planted the channel key (§1). Media is DTLS-SRTP peer to peer; the relay cannot
 decrypt it.
 

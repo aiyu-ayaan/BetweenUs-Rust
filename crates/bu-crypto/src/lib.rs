@@ -4,6 +4,7 @@
 mod ecdh;
 mod factors;
 mod file;
+mod fingerprint;
 mod grant;
 mod message;
 mod seal;
@@ -16,6 +17,7 @@ pub use factors::{
     seal_with_secret,
 };
 pub use file::{CHUNK_PLAIN, CHUNK_SEALED, FileOpener, FileSealer, NONCE_PREFIX_LEN, sealed_size};
+pub use fingerprint::{fingerprint_mac, verify_fingerprint};
 pub use grant::{DeviceGrant, open_grant, seal_grant};
 pub use message::{
     FileRef, MAX_ATTACHMENTS, MAX_ENVELOPE_BYTES, MessageBody, envelope_epoch, open_message,
