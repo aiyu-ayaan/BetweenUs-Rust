@@ -10,6 +10,7 @@ pub mod crypto;
 pub mod db;
 pub mod e2ee;
 pub mod error;
+pub mod gateway;
 pub mod health;
 pub mod media;
 pub mod state;
@@ -88,6 +89,9 @@ pub fn app(state: AppState) -> Router {
     }
     if cfg.runs(Service::Api) {
         api = api.merge(chat::router());
+    }
+    if cfg.runs(Service::Gateway) {
+        api = api.merge(gateway::router());
     }
     if cfg.runs(Service::Admin) {
         api = api.merge(admin::router());
