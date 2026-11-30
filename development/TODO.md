@@ -15,7 +15,7 @@ Design docs: [docs/](docs/). Start with [ARCHITECTURE.md](docs/ARCHITECTURE.md).
 - [x] Docker deployment, storage paths, tunnel, edge relay ([DEPLOYMENT.md](docs/DEPLOYMENT.md))
 - [x] UI layout and design tokens ([UI.md](docs/UI.md))
 
-## Phase 1 — Server
+## Phase 1 — Server (#1, sub-issues #2–#17, #22, #23)
 
 - [ ] Workspace skeleton: `bu-proto`, `bu-server`; config from `.env`; `BU_SERVICES` selection
 - [ ] Dockerfile (multi-stage, non-root UID 10001) and compose healthchecks
@@ -33,19 +33,22 @@ Design docs: [docs/](docs/). Start with [ARCHITECTURE.md](docs/ARCHITECTURE.md).
 - [ ] Rate limiting, request size limits, structured logs to `BU_LOG_DIR`
 - [ ] Integration tests against Postgres in Docker
 - [ ] Backup and restore script (`pg_dump` to `BU_BACKUP_PATH`)
+- [ ] admin: users, password reset (forced change), disable, promote, settings, stats, audit
+- [ ] admin: SMTP settings (encrypted with `BU_SECRETS_KEY`), test email; email reset, verification, new-device alerts
 
-## Phase 2 — Client core and crypto
+## Phase 2 — Client core and crypto (#18)
 
 - [ ] `bu-crypto`: Olm/Megolm wrapper (vodozemac), key backup crypto, tests
 - [ ] `bu-client`: REST + gateway client, local store, sync, multi-device restore
 
-## Phase 3 — UI (desktop + web, Dioxus)
+## Phase 3 — UI (desktop + web, Dioxus) (#19)
 
 - [ ] App shell: rail, sidebar, chat, member list with design tokens
 - [ ] Auth screens, guild and channel flows, DMs, messages, attachments
 - [ ] Settings: profile, devices, appearance
+- [ ] Admin panel screens; recovery key at signup
 
-## Phase 4 — P2P media
+## Phase 4 — P2P media (#20)
 
 - [ ] Signaling over encrypted `Signal` frames, DTLS fingerprint check
 - [ ] Web media engine (browser WebRTC)
@@ -54,12 +57,11 @@ Design docs: [docs/](docs/). Start with [ARCHITECTURE.md](docs/ARCHITECTURE.md).
 - [ ] Watch-together (stream a file, and synced playback)
 - [ ] Live text over the data channel, with dedupe
 
-## Phase 5 — Android (Kotlin, future)
+## Phase 5 — Android (Kotlin, future) (#21)
 
 - [ ] UniFFI bindings for `bu-client` and `bu-crypto`
 - [ ] Compose UI
 
 ## Open questions
 
-- Recovery passphrase separate from the login password by default? (Current: same.)
 - Object storage (S3/MinIO) for media, or local disk only?

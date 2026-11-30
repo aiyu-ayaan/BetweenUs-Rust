@@ -31,7 +31,8 @@ the server validates shape, size and membership only.
 | POST | `/api/keys/upload` | identity keys, one-time keys |
 | POST | `/api/keys/query` | user ids → device identity keys |
 | POST | `/api/keys/claim` | (user, device) → one one-time key each |
-| GET/PUT | `/api/keys/backup` | encrypted Megolm key backup blob + Argon2 params, versioned |
+| GET/PUT | `/api/keys/backup` | encrypted Megolm key backup blob, password-, recovery- and escrow-wrapped backup keys, versioned |
+| POST | `/api/auth/set-password` | forced after reset: new `login_key` + backup key re-wrapped under it; the response of the preceding login carries the escrow-unsealed backup key once |
 | GET | `/api/turn/credentials` | time-limited coturn credentials (HMAC of `expiry:user`) when enabled |
 
 The server hashes `login_key` again with Argon2id, so a database leak does not
@@ -77,6 +78,33 @@ path set by `BU_MEDIA_PATH`.
 | GET | `/api/search/guilds/{id}/channels?q=` | channel names in a guild |
 
 Message content search runs on the client over decrypted local data.
+
+### admin
+
+Server-wide admin panel (separate from guild owners). The first registered user
+becomes admin; admins can promote others. All routes need `is_admin`.
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/admin/users?q=` | list and search users, devices, last seen |
+| POST | `/api/admin/users/{id}/reset-password` | set temporary password; next login shows the forced *Set new password* screen and restores history via escrow (ENCRYPTION §5) |
+| POST | `/api/admin/users/{id}/disable` / `enable` | block or restore login, drop live sessions |
+| DELETE | `/api/admin/users/{id}` | delete account |
+| PUT | `/api/admin/users/{id}/admin` | grant or revoke admin |
+| GET/PUT | `/api/admin/settings` | registration mode (open, invite-only, closed), upload limit, TURN toggle |
+| GET/PUT | `/api/admin/smtp` | host, port, TLS mode, username, password (write-only), from address |
+| POST | `/api/admin/smtp/test` | send a test email |
+| GET | `/api/admin/stats` | users, guilds, storage used in `BU_MEDIA_DIR`, DB size |
+| GET | `/api/admin/audit` | admin action log |
+
+SMTP credentials and other secrets set in the panel are stored in
+`server_settings`, encrypted with XChaCha20-Poly1305 under `BU_SECRETS_KEY` from
+`.env`. Settings in the database override `.env` defaults.
+
+Email uses (when SMTP is configured): password reset link
+(`POST /api/auth/forgot`, `POST /api/auth/reset`, single-use token, 30 min),
+email verification, invite by email, new-device sign-in alert. Users add an
+optional email in profile settings.
 
 ### health
 

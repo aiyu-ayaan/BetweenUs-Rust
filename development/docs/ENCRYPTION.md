@@ -4,7 +4,8 @@
 
 | Adversary | Can | Cannot |
 |---|---|---|
-| Server operator / compromised server | see who talks to whom, when, message sizes; drop or delay messages | read messages, files, call media; forge messages; silently join calls |
+| Server operator / compromised server **with `BU_ESCROW_KEY`** | decrypt key backups and so message history (escrow, see §5); see metadata | read call media; forge messages; silently join calls |
+| Database leak **without** `.env` | see metadata | read messages, files, backups |
 | Cloudflare (tunnel) | see request metadata (paths, sizes, IPs) | read bodies (E2EE ciphertext) |
 | Network observer | see traffic to the server and peer IPs | read anything (TLS, DTLS-SRTP) |
 | Relay (coturn) | see that two peers exchange packets | decrypt media |
@@ -64,6 +65,40 @@ compiles to WASM, so web and desktop share one crypto crate.
 - Changing the password re-encrypts the backup on the client.
 - Read states, settings and the guild list are plain metadata and sync from the
   server directly.
+
+### Password reset and recovery (server escrow)
+
+Owner decision: an admin password reset must never lose history. So the backup
+key is wrapped three times:
+
+| Wrap | Unlocked by | Used when |
+|---|---|---|
+| password key | Argon2id(password) on the client | normal login on a new device |
+| recovery key | 24-word key shown at signup (optional to save) | user self-recovery |
+| **escrow key** | server X25519 keypair derived from `BU_ESCROW_KEY` | admin or email password reset |
+
+The client seals the backup key to the escrow public key (X25519 sealed box) at
+signup and on every backup-key rotation. The server never needs the backup key
+during normal use.
+
+Reset flow:
+
+1. Admin clicks *Reset password* (or the user uses the email reset link).
+2. The user signs in with the temporary password (or reset link) and sees a
+   forced **Set new password** screen.
+3. The server unseals the backup key with the escrow key and sends it to that
+   new device over TLS, once.
+4. The client re-wraps the backup key under the new password and restores full
+   history. Nothing is lost.
+
+Consequence, stated plainly: **whoever holds `BU_ESCROW_KEY` and the database
+can decrypt every user's key backup, and therefore their message history.** The
+server operator is trusted with history. Messages are still ciphertext in the
+database, in transit, through Cloudflare and through the relay, and a database
+leak alone (without `.env`) reveals nothing. Keep `BU_ESCROW_KEY` out of the
+database backups and off shared machines.
+
+Call media is not affected: DTLS-SRTP keys are per-call and never escrowed.
 
 Trade-off: with a weak passphrase, an attacker holding the database can
 brute-force the backup offline. Argon2id at 64 MiB makes that slow, and the

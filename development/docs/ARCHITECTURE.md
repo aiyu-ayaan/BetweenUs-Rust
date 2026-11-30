@@ -16,8 +16,8 @@ Targets:
 
 1. **One Cargo workspace, one language.** Client core, crypto, wire protocol and
    all server services live in this repository and share types.
-2. **The server never sees plaintext.** It stores ciphertext, routes signaling,
-   and holds public keys. Message search over content runs on the client.
+2. **The server stores only ciphertext.** It routes signaling and holds public
+   keys. The one exception is the escrowed backup key for password resets. Message search over content runs on the client.
 3. **Media is direct.** WebRTC peer connections with ICE (host, server-reflexive,
    IPv6, UPnP/NAT-PMP mapped candidates). No SFU. No TURN by default
    (see [P2P_MEDIA.md](P2P_MEDIA.md) for the trade-off and the opt-in fallback).
@@ -48,6 +48,7 @@ crates/
     src/gateway/           WebSocket: events, presence, typing, signaling relay
     src/media/             encrypted attachment blobs (local disk, S3 later)
     src/search/            directory search: users, guilds, channels (metadata)
+    src/admin/             admin panel API: users, password reset, settings, SMTP
     src/bus.rs             event bus (in-process; Valkey pub/sub when split)
 development/
   TODO.md                  roadmap and task list (mirrors the GitHub board)
@@ -99,10 +100,10 @@ Core tables (see `crates/bu-server/migrations/`):
 
 | Table | Purpose |
 |---|---|
-| `users` | id, username, display name, Argon2id password hash |
+| `users` | id, username, display name, optional email, Argon2id password hash, `is_admin`, `disabled`, `must_change_password` |
 | `devices` | one per login, Curve25519/Ed25519 identity keys |
 | `one_time_keys` | Olm one-time keys, each claimed once |
-| `key_backups` | encrypted Megolm key backup per user (server cannot read it) |
+| `key_backups` | encrypted Megolm key backup per user, plus password-, recovery- and escrow-wrapped backup keys |
 | `sessions` | refresh tokens, device link, expiry |
 | `guilds` | Discord-style "server": name, icon, owner |
 | `channels` | text, voice, category; `parent_id` for nesting; DMs have no guild |
@@ -112,6 +113,8 @@ Core tables (see `crates/bu-server/migrations/`):
 | `messages` | id (UUIDv7), channel, author, **ciphertext**, sender device |
 | `attachments` | encrypted blob id, size, uploader (file key travels inside the message) |
 | `read_states` | last read message per user per channel (multi-device sync) |
+| `server_settings` | admin panel settings; secrets (SMTP) encrypted with `BU_SECRETS_KEY` |
+| `audit_log` | admin actions |
 
 IDs are UUIDv7: time-sortable, generated anywhere, no coordination.
 
@@ -125,7 +128,10 @@ Details in [ENCRYPTION.md](ENCRYPTION.md).
 - Megolm session keys are backed up to the server, encrypted with a key derived
   from the user's recovery passphrase (Argon2id, then XChaCha20-Poly1305). A new
   device logs in, unlocks the backup and decrypts full history. That is how
-  "log in anywhere and keep your data" works while the server reads nothing.
+  "log in anywhere and keep your data" works.
+- The backup key is also sealed to a server escrow key so an admin password
+  reset keeps history (owner decision; the operator holding `BU_ESCROW_KEY` can
+  decrypt history). See ENCRYPTION §5.
 - Calls use DTLS-SRTP. The DTLS fingerprint travels inside the encrypted
   signaling message, so a malicious server cannot intercept the call.
 
@@ -133,7 +139,8 @@ Details in [ENCRYPTION.md](ENCRYPTION.md).
 
 | Service | Module | Responsibilities | Scales by |
 |---|---|---|---|
-| auth | `auth` | register, login, refresh, devices, key directory, key backup | stateless |
+| auth | `auth` | register, login, refresh, devices, key directory, key backup, password reset email | stateless |
+| admin | `admin` | user management, password reset, settings, SMTP, stats, audit | stateless |
 | api | `api` | guilds, channels, members, invites, message history | stateless |
 | gateway | `gateway` | WebSocket sessions, fan-out, presence, typing, signaling relay | bus between nodes |
 | media | `media` | encrypted blob upload and download | disk or object storage |

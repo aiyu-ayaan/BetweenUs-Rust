@@ -23,11 +23,12 @@ Status: **Phase 0 (design) done. Phase 1 (server) next.** No code yet.
 | `deploy/edge/docker-compose.yml` | edge VM: coturn (STUN + fallback relay) |
 
 Planned crates (ARCHITECTURE §2): `bu-proto`, `bu-crypto`, `bu-client`,
-`bu-app`, `bu-server` (modules `auth`, `api`, `gateway`, `media`, `search`, `bus`).
+`bu-app`, `bu-server` (modules `auth`, `api`, `gateway`, `media`, `search`, `admin`, `bus`).
 
 ## Fixed decisions (do not change without the owner)
 
-- The server never sees plaintext; it stores ciphertext and routes signaling.
+- The server stores only ciphertext and routes signaling. Exception: escrowed backup
+  keys (see the admin bullet below).
 - Media is direct P2P, no SFU. The relay (coturn on the edge VM) is an opt-in fallback only.
 - Text is hybrid: P2P data channel when online, always also stored on the server
   as ciphertext so every device syncs history.
@@ -39,6 +40,10 @@ Planned crates (ARCHITECTURE §2): `bu-proto`, `bu-crypto`, `bu-client`,
 - Hosting: app + DB on the owner's home server, public via Cloudflare Tunnel
   (HTTP/WSS only). A 1 GB Oracle VM runs coturn, because UDP cannot pass the tunnel.
 - Cloudflare limits shape the API: uploads chunked at 8 MiB, gateway heartbeat every 30 s.
+- Admin panel resets passwords and configures SMTP. After a reset the user gets a
+  forced *Set new password* screen and keeps all history: the backup key is also
+  sealed to a server escrow key (`BU_ESCROW_KEY`). Owner accepted the trade-off
+  that the operator holding that key can decrypt history (ENCRYPTION §5).
 - The UI copies Discord's layout only: own name, colours, icons. No Discord assets.
 
 ## Commands (once Phase 1 lands)

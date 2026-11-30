@@ -86,3 +86,5 @@ Tokens live in `crates/bu-app/assets/main.css`. Components never use raw hex.
 | Device verification (emoji compare) | 2 |
 | Reactions, threads, pins | 3 |
 | Settings: profile, devices, audio/video, appearance | 1–2 |
+| Recovery key at signup, restore with recovery key | 1 |
+| Admin panel: users, password reset, registration mode, SMTP, stats, audit | 1 |
