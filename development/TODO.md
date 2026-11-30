@@ -43,7 +43,9 @@ Design docs: [docs/](docs/). Start with [ARCHITECTURE.md](docs/ARCHITECTURE.md).
 ## Phase 2 — Client core and crypto (#18)
 
 - [x] `bu-crypto`: vault, keyring, key wraps, message and file sealing, tests (#29)
-- [ ] `bu-client`: REST + gateway client, vault open on sign-in, local store, sync
+- [ ] `bu-client`: REST + gateway client, vault open on sign-in, local store, sync (#30)
+  - [x] REST and gateway client, vault open, channel keys, in-memory state
+  - [ ] Attachments, local encrypted cache, device grants and recovery code
 
 ## Phase 3 — UI (desktop + web, Dioxus) (#19)
 

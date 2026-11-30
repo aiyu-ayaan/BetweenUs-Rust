@@ -235,3 +235,10 @@ decrypt it.
   WebCrypto key in IndexedDB (web).
 - Decrypted history cache sealed with a per-device key from the keychain;
   without a keychain, history stays in memory. Sign-out destroys the key.
+
+Current state (`bu-client`): vault and channel keys live in memory only, and the
+escrow door reopens the vault on every launch, so no device key is registered
+and nothing decrypted is cached. The one thing stored is the refresh token with
+the server address it belongs to: `localStorage` on web, nowhere on desktop yet
+(each launch signs in). Script running in the web origin could read that token
+and, through escrow, the history; the app renders message content as text only.
