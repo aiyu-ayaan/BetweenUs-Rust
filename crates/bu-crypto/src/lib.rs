@@ -4,6 +4,7 @@
 mod ecdh;
 mod factors;
 mod grant;
+mod message;
 mod seal;
 mod vault;
 mod wrap;
@@ -14,6 +15,10 @@ pub use factors::{
     seal_with_secret,
 };
 pub use grant::{DeviceGrant, open_grant, seal_grant};
+pub use message::{
+    FileRef, MAX_ATTACHMENTS, MAX_ENVELOPE_BYTES, MessageBody, envelope_epoch, open_message,
+    seal_message,
+};
 pub use seal::{b64, open, seal, unb64};
 pub use vault::Keyring;
 pub use wrap::{unwrap_channel_key, wrap_channel_key};
