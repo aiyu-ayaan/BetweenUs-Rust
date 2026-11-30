@@ -1,9 +1,13 @@
 //! Client crypto: account vault, key wraps, message and file sealing
 //! (development/docs/ENCRYPTION.md). No I/O.
 
+mod ecdh;
 mod seal;
+mod vault;
 
+pub use ecdh::{PublicKey, SecretKey};
 pub use seal::{b64, open, seal, unb64};
+pub use vault::Keyring;
 
 use zeroize::Zeroizing;
 
