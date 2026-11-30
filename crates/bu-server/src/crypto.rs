@@ -38,10 +38,11 @@ pub fn sha256(data: &[u8]) -> Vec<u8> {
 }
 
 /// Argon2id PHC string. Runs on the blocking pool: hashing is deliberately slow.
+/// Passwords are NFC-normalized, so the same one typed on any system matches.
 pub async fn hash_password(password: String) -> Result<String, ApiError> {
     tokio::task::spawn_blocking(move || {
         Argon2::default()
-            .hash_password(password.as_bytes())
+            .hash_password(bu_crypto::normalize_secret(&password).as_bytes())
             .map(|h| h.to_string())
             .map_err(ApiError::internal)
     })
@@ -54,7 +55,7 @@ pub async fn verify_password(password: String, hash: String) -> bool {
         PasswordHash::new(&hash)
             .map(|parsed| {
                 Argon2::default()
-                    .verify_password(password.as_bytes(), &parsed)
+                    .verify_password(bu_crypto::normalize_secret(&password).as_bytes(), &parsed)
                     .is_ok()
             })
             .unwrap_or(false)
@@ -73,6 +74,17 @@ mod tests {
         let sealed = seal(&key, b"hello");
         assert_eq!(open(&key, &sealed).as_deref(), Some(&b"hello"[..]));
         assert!(open(&derive_key("another secret value long enough!!"), &sealed).is_none());
+    }
+
+    #[tokio::test]
+    async fn composed_and_decomposed_passwords_are_one_password() {
+        for (set, typed) in [
+            ("caf\u{e9}-secret", "cafe\u{301}-secret"),
+            ("cafe\u{301}-secret", "caf\u{e9}-secret"),
+        ] {
+            let hash = hash_password(set.into()).await.unwrap();
+            assert!(verify_password(typed.into(), hash).await, "{set} / {typed}");
+        }
     }
 
     #[test]

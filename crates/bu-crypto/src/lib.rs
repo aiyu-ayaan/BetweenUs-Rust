@@ -29,7 +29,7 @@ pub use wrap::{unwrap_channel_key, wrap_channel_key};
 
 use zeroize::Zeroizing;
 
-/// A 32-byte symmetric key, wiped on drop. Its `Debug` prints the bytes: never log one.
+/// A 32-byte symmetric key, wiped on drop. Its `Debug` hides the bytes.
 pub type Key = Zeroizing<[u8; 32]>;
 
 /// Failures. No variant carries key material or plaintext.
@@ -61,4 +61,21 @@ pub fn random<const N: usize>() -> [u8; N] {
 
 pub fn new_key() -> Key {
     Zeroizing::new(random())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Pins what `zeroize` does today: a dependency change must not start
+    /// printing keys.
+    #[test]
+    fn debug_never_shows_key_bytes() {
+        let key: Result<Key> = Ok(Key::from([0xAB; 32]));
+        let shown = format!("{key:?}");
+        assert!(
+            !shown.contains("171") && !shown.to_lowercase().contains("ab, "),
+            "{shown}"
+        );
+    }
 }

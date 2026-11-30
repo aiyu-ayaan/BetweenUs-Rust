@@ -28,7 +28,8 @@ The login screen calls `GET /api/auth/providers` to know which buttons to show.
 ## 3. Password sign-in
 
 `POST /api/auth/register` and `POST /api/auth/login` take the plain password
-over TLS; the server stores Argon2id. Login accepts username or email.
+over TLS; the server stores Argon2id of the Unicode NFC form, so an accented
+password matches however a device composes it. Login accepts username or email.
 
 ## 4. OAuth flow (authorization code + PKCE)
 

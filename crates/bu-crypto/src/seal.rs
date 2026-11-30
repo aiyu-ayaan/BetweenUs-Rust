@@ -59,6 +59,12 @@ mod tests {
     use crate::Error;
 
     #[test]
+    fn cipher_wipes_its_key_on_drop() {
+        fn wipes<T: zeroize::ZeroizeOnDrop>() {}
+        wipes::<XChaCha20Poly1305>();
+    }
+
+    #[test]
     fn round_trip_and_wrong_key() {
         let key = crate::new_key();
         let sealed = seal(&key, b"hello");

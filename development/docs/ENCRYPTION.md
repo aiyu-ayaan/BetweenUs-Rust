@@ -20,7 +20,11 @@ loses history when the only device holding a key disappears.
 | Malicious server, or anyone who can **write** to the DB | plant a channel key it knows, or swap identity public keys, and so read later messages and attack later calls | open wraps made honestly to the real keys without `BU_ESCROW_KEY`; move a wrap or message to another channel or epoch |
 
 Key wraps and device grants **do not prove who sealed them**. Preventing planted
-keys needs signatures and user-verified identity keys; neither is built.
+keys needs signatures and user-verified identity keys; neither is built. Nor are
+message authors proven: within one channel and epoch the server can show a
+message under another author, or show it twice, and any member can forge one.
+In a **group** channel the server together with any one member can also forge a
+call's `fp_mac` and intercept calls between the others (§10).
 
 Consequence, stated plainly: **a DB or backup leak alone reveals no content;
 whoever holds `BU_ESCROW_KEY` plus the DB can read history.** Keep
@@ -60,8 +64,8 @@ UUID bytes.
 | Message | envelope in §7; AAD `channel_id \|\| epoch` |
 | ECDH to key | `HKDF-SHA256(salt = ephemeral pub \|\| recipient pub, ikm = shared secret, info)`; an all-zero shared secret is refused |
 
-Passwords and passphrases are Unicode NFC-normalized before Argon2id (clients
-send the same normalized password to `auth`). Salt: 16 random bytes. A factor is
+Passwords and passphrases are Unicode NFC-normalized before Argon2id, by
+clients for the vault factor and by the server for sign-in. Salt: 16 random bytes. A factor is
 opened only if its parameters are within m = 65 536–262 144 KiB, t = 3–10,
 p = 1–4, so a server cannot make a client allocate unbounded memory.
 
@@ -184,7 +188,9 @@ Files: the client encrypts each file with a random key (XChaCha20-Poly1305
 STREAM, random 19-byte nonce prefix carried as the attachment's `nonce`). A
 plaintext chunk is 8 MiB − 16 bytes, so each sealed chunk is exactly one 8 MiB
 upload chunk (the last may be shorter). The ciphertext goes to `media`; the key
-goes in the message body.
+goes in the message body. The attachment's `size` is the size of the file
+itself. A reader derives the chunk count from it, and keeps a download only
+once the last of those chunks has opened.
 
 ## 8. What the server enforces
 
@@ -218,7 +224,9 @@ carries `fp_mac = HMAC-SHA256(call key, DTLS fingerprint)`, where the call key
 is `HKDF-SHA256(channel key, no salt, info: call-fingerprint)` for the DM or
 voice channel. The MAC covers the SDP fingerprint value trimmed and
 ASCII-lowercased, and `fp_mac` is base64. The far peer checks it before media flows, so the server cannot swap in
-its own fingerprint unless it planted the channel key (§1). Media is DTLS-SRTP peer to peer; the relay cannot
+its own fingerprint unless it planted the channel key, or, in a group channel,
+colludes with a member who holds it (§1). A client accepts exactly one
+fingerprint per SDP. Media is DTLS-SRTP peer to peer; the relay cannot
 decrypt it.
 
 ## 11. Client storage

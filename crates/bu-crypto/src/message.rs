@@ -24,6 +24,7 @@ pub struct FileRef {
     pub nonce: String,
     pub name: String,
     pub content_type: String,
+    /// Bytes of the file itself, not of its ciphertext.
     pub size: u64,
 }
 
