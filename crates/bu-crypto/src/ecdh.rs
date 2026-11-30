@@ -46,10 +46,6 @@ impl PublicKey {
 
 /// ECDH between `own` and `peer`, then HKDF-SHA256 bound to both public keys of
 /// the exchange (`ephemeral || recipient`) and to `info`.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "first caller: wraps and grants")
-)]
 pub(crate) fn derive(
     own: &SecretKey,
     peer: &PublicKey,

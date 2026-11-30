@@ -3,16 +3,20 @@
 
 mod ecdh;
 mod factors;
+mod grant;
 mod seal;
 mod vault;
+mod wrap;
 
 pub use ecdh::{PublicKey, SecretKey};
 pub use factors::{
     PortableFactor, normalize_recovery_code, normalize_secret, open_with_secret, recovery_code,
     seal_with_secret,
 };
+pub use grant::{DeviceGrant, open_grant, seal_grant};
 pub use seal::{b64, open, seal, unb64};
 pub use vault::Keyring;
+pub use wrap::{unwrap_channel_key, wrap_channel_key};
 
 use zeroize::Zeroizing;
 

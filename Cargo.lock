@@ -281,6 +281,7 @@ dependencies = [
  "sha2",
  "thiserror",
  "unicode-normalization",
+ "uuid",
  "x25519-dalek",
  "zeroize",
 ]
