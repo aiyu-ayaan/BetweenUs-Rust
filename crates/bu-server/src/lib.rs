@@ -11,6 +11,7 @@ pub mod db;
 pub mod e2ee;
 pub mod error;
 pub mod health;
+pub mod media;
 pub mod state;
 pub mod users;
 
@@ -90,6 +91,9 @@ pub fn app(state: AppState) -> Router {
     }
     if cfg.runs(Service::Admin) {
         api = api.merge(admin::router());
+    }
+    if cfg.runs(Service::Media) {
+        api = api.merge(media::router(cfg));
     }
 
     let (router, openapi) = api.split_for_parts();
