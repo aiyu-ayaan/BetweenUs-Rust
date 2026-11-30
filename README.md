@@ -101,7 +101,7 @@ Cloudflare Tunnel exposes the home server over HTTPS/WSS with no open router por
 | Layer | Technology |
 |---|---|
 | **Server** | Rust, `axum`, `tokio`, `sqlx` (runtime queries, no ORM), `utoipa` + `utoipa-swagger-ui` |
-| **Database & Bus** | PostgreSQL 17 (`pg_trgm`, UUIDv7 IDs); Redis 8 for event bus, presence and rate limits (server wiring pending, `#11`) |
+| **Database & Bus** | PostgreSQL 17 (`pg_trgm`, UUIDv7 IDs); Redis 8 for event bus (`bu:events`), presence, voice states, and rate limits |
 | **Media Storage** | `object_store` — local host directory (`BU_STORAGE=local`) or any S3-compatible store (`BU_STORAGE=s3`: AWS, MinIO, R2, B2, Wasabi) |
 | **Auth & Crypto** | Argon2id, HS256 JWT + SHA-256 rotating refresh tokens, XChaCha20-Poly1305 (`BU_SECRETS_KEY` / `BU_ESCROW_KEY`), X25519 |
 | **Client & UI** | Dioxus 0.7 (DOM via WASM on web; native Rust + webview on desktop) |
@@ -158,11 +158,11 @@ docker compose up -d
 
 ### 4. Tests & Linting
 
-Integration tests run against a throwaway Postgres container on port `55432`:
+Integration tests run against throwaway Postgres (`:55432`) and Redis (`:56379`) containers:
 
 ```bash
 docker compose -f docker-compose.test.yml up -d
-DATABASE_URL=postgres://betweenus:betweenus@localhost:55432/betweenus cargo test --workspace
+DATABASE_URL=postgres://betweenus:betweenus@localhost:55432/betweenus REDIS_URL=redis://localhost:56379 cargo test --workspace
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 ```
@@ -198,9 +198,10 @@ Tracked in [`development/TODO.md`](development/TODO.md) and on the [Aiyu Dev Boa
   - [x] E2EE account vault, escrow, factors, device grants, and channel key directory (`#6`)
   - [x] Guilds, channels, members, invites, DMs/group DMs, ciphertext messages, reactions, pins, read receipts (`#7`, `#8`, `#28`)
   - [x] WebSocket gateway (identify, heartbeat, fan-out, presence, typing, send/ack) and P2P call signaling relay (`#9`, `#10`)
+  - [x] Redis pub/sub event bus (`bu:events`), presence, voice states, and `/readyz` check (`#11`)
   - [x] Chunked encrypted media uploads and `Range` downloads (`BU_STORAGE=local` or `s3`) (`#12`)
   - [x] OpenAPI 3.1 spec (`/api/openapi.json`) and offline Swagger UI (`/api/docs`) (`#27`)
-  - [ ] Remaining Phase 1: Dockerfile/compose log path polish (`#3`), Redis bus and presence (`#11`), directory search (`#13`), TURN credentials (`#14`), rate limits & structured logs (`#15`), full integration test suite (`#16`, 39 tests passing so far), backup/restore script (`#17`), admin settings & SMTP (`#22`, `#23`), user relationships (`#26`)
+  - [ ] Remaining Phase 1: Dockerfile/compose log path polish (`#3`), directory search (`#13`), TURN credentials (`#14`), Redis rate limits & structured logs (`#15`), full Postgres + Redis integration test suite (`#16`, 40 tests passing so far), backup/restore script (`#17`), admin settings & SMTP (`#22`, `#23`), user relationships (`#26`)
 - **Phase 2 — Client core & crypto (`#18`):** `bu-crypto` (vault, wraps, sealing) and `bu-client` (REST + gateway + sync)
 - **Phase 3 — Desktop & web UI (`#19`):** Dioxus 0.7 app shell, chat, settings, admin panel
 - **Phase 4 — P2P media (`#20`):** WebRTC signaling with `fp_mac`, web + native `str0m` engines, WebCodecs spike (`#24`), calls, 1080p screen share, watch-together
