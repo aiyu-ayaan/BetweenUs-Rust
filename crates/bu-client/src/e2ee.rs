@@ -327,6 +327,22 @@ impl Client {
             .collect())
     }
 
+    /// The pinned messages of a channel, newest first.
+    pub async fn pins(&self, channel_id: Uuid) -> Result<Vec<ChatMessage>> {
+        let messages: Vec<Message> = self
+            .get(&format!("/api/channels/{channel_id}/pins"))
+            .await?;
+        // Old pins may need keys the open history page did not.
+        self.sync_keys(channel_id).await?;
+        Ok(messages
+            .into_iter()
+            .map(|message| ChatMessage {
+                body: self.open(&message),
+                message,
+            })
+            .collect())
+    }
+
     pub async fn send_text(
         &self,
         channel_id: Uuid,

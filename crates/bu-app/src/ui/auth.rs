@@ -4,7 +4,7 @@ use bu_client::Client;
 use bu_client::proto::auth::{AuthProviders, OAuthProvider, RegisterRequest, RegistrationMode};
 use dioxus::prelude::*;
 
-use super::{Field, Logo};
+use super::{Field, Logo, UsernameStatus};
 use crate::app::{self, Phase, use_app};
 use crate::platform;
 
@@ -135,10 +135,13 @@ pub fn SignIn() -> Element {
                                 autocomplete: "username",
                                 required: true,
                                 autofocus: true,
-                                hint: creating().then(|| "Letters, digits, and _ . - only.".to_owned()),
-                                oninput: move |v| login.set(v),
+                                max: if creating() { 32 } else { 254 },
+                                hint: creating().then(|| "Lower-case letters, digits, and _ . - only.".to_owned()),
+                                // Usernames are lower case, so show them that way.
+                                oninput: move |v: String| login.set(if creating() { v.to_lowercase() } else { v }),
                             }
                             if creating() {
+                                UsernameStatus { server: server(), username: login, own: None }
                                 Field {
                                     label: "Display name",
                                     value: display_name(),
@@ -203,6 +206,10 @@ pub fn SignIn() -> Element {
                         onclick: move |_| {
                             creating.toggle();
                             error.set(None);
+                            if creating() {
+                                let lower = login.peek().to_lowercase();
+                                login.set(lower);
+                            }
                         },
                         if creating() { "Sign in" } else { "Create an account" }
                     }

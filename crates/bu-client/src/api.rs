@@ -6,7 +6,7 @@ use bu_crypto::normalize_secret;
 use bu_proto::ErrorBody;
 use bu_proto::auth::{
     AuthProviders, LoginRequest, OAuthExchangeRequest, OAuthProvider, RefreshRequest,
-    RegisterRequest, SetPasswordRequest, TokenResponse,
+    RegisterRequest, SetPasswordRequest, TokenResponse, UsernameAvailability,
 };
 use bu_proto::users::{ChangePassword, CurrentUser};
 use reqwest::Method;
@@ -285,6 +285,14 @@ impl Client {
     }
 
     // ---------- sign-in ----------
+
+    pub async fn username_available(&self, username: &str) -> Result<UsernameAvailability> {
+        self.get(&format!(
+            "/api/auth/username-available?username={}",
+            segment(username)
+        ))
+        .await
+    }
 
     pub async fn providers(&self) -> Result<AuthProviders> {
         self.get("/api/auth/providers").await

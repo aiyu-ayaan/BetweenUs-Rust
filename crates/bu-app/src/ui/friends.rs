@@ -1,10 +1,14 @@
 //! Home: friends, requests and blocks.
 
-use bu_client::Method;
+use bu_client::gateway::sleep;
 use bu_client::proto::gateway::PresenceStatus;
 use bu_client::proto::users::{
-    FriendRequestByName, PutRelationship, Relationship, RelationshipAction, RelationshipKind,
+    FriendRequestByName, PublicUser, PutRelationship, Relationship, RelationshipAction,
+    RelationshipKind,
 };
+use bu_client::{Method, segment};
+use std::time::Duration;
+
 use dioxus::prelude::*;
 use uuid::Uuid;
 
@@ -12,6 +16,8 @@ use super::modals::{Modal, open_dm};
 use super::shell::MenuButton;
 use super::{Avatar, Field, Icon, IconButton, Svg, display_name, status_label};
 use crate::app::{App, use_app};
+
+const SEARCH_AFTER_MS: u64 = 300;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Tab {
@@ -203,39 +209,106 @@ fn AddFriend() -> Element {
     let app = use_app();
     let mut name = use_signal(String::new);
     let mut sent = use_signal(|| None::<String>);
-    rsx! {
-        form {
-            class: "form narrow",
-            onsubmit: move |e| {
-                e.prevent_default();
-                let username = name.peek().trim().to_owned();
-                if username.is_empty() {
-                    return;
+    let found = use_resource(move || async move {
+        let query = name().trim().to_owned();
+        if query.chars().count() < 2 {
+            return Vec::new();
+        }
+        // A newer keystroke cancels this wait.
+        sleep(Duration::from_millis(SEARCH_AFTER_MS)).await;
+        let path = format!("/api/search/users?q={}", segment(&query));
+        // Suggestions only: sending by exact username works without them.
+        app.api()
+            .get::<Vec<PublicUser>>(&path)
+            .await
+            .unwrap_or_default()
+    });
+    let suggestions: Vec<(Uuid, String, String, Option<RelationshipKind>)> = {
+        let state = app.state.read();
+        found
+            .read()
+            .iter()
+            .flatten()
+            .filter(|_| name().trim().chars().count() >= 2)
+            .map(|u| {
+                let kind = state
+                    .relationships
+                    .iter()
+                    .find(|r| r.user.id == u.id)
+                    .map(|r| r.kind);
+                (u.id, display_name(u), u.username.clone(), kind)
+            })
+            .collect()
+    };
+    let request = move |username: String| {
+        let client = app.api();
+        // Component-scoped: only this form shows the result.
+        spawn(async move {
+            let body = serde_json::to_value(FriendRequestByName {
+                username: username.clone(),
+            })
+            .expect("request serializes");
+            let path = "/api/users/@me/relationships";
+            match client.act(Method::POST, path, Some(&body)).await {
+                Ok(()) => {
+                    sent.set(Some(format!("Friend request sent to {username}.")));
+                    name.set(String::new());
                 }
-                let client = app.api();
-                // Component-scoped: only this form shows the result.
-                spawn(async move {
-                    let body = serde_json::to_value(FriendRequestByName { username: username.clone() })
-                        .expect("request serializes");
-                    let path = "/api/users/@me/relationships";
-                    match client.act(Method::POST, path, Some(&body)).await {
-                        Ok(()) => {
-                            sent.set(Some(format!("Friend request sent to {username}.")));
-                            name.set(String::new());
-                        }
-                        Err(err) => {
-                            sent.set(None);
-                            app.error(&err);
-                        }
-                    }
-                });
-            },
+                Err(err) if err.code() == Some("not_found") => {
+                    sent.set(None);
+                    let mut toast = app.toast;
+                    toast.set(Some(format!("No account is called {username}.")));
+                }
+                Err(err) => {
+                    sent.set(None);
+                    app.error(&err);
+                }
+            }
+        });
+    };
+
+    rsx! {
+        div { class: "form narrow",
             h2 { "Add a friend" }
-            p { class: "muted", "Type their username exactly." }
-            Field { label: "Username", value: name(), required: true, autofocus: true, oninput: move |v| name.set(v) }
-            button { class: "button primary", r#type: "submit", disabled: name().trim().is_empty(), "Send request" }
+            p { class: "muted", "Search by name, or type a username exactly." }
+            form {
+                class: "form",
+                onsubmit: move |e| {
+                    e.prevent_default();
+                    let username = name.peek().trim().to_lowercase();
+                    if !username.is_empty() {
+                        request(username);
+                    }
+                },
+                Field { label: "Username", value: name(), required: true, autofocus: true, max: 33, oninput: move |v| name.set(v) }
+                button { class: "button primary", r#type: "submit", disabled: name().trim().is_empty(), "Send request" }
+            }
             if let Some(message) = sent() {
                 p { class: "form-ok", role: "status", "{message}" }
+            }
+            if !suggestions.is_empty() {
+                ul { class: "suggestions", "aria-label": "Matching accounts",
+                    for (id, display, username, kind) in suggestions {
+                        li { key: "{id}", class: "person",
+                            Avatar { id, name: display.clone(), size: 32 }
+                            span { class: "member-names",
+                                span { class: "member-name", "{display}" }
+                                small { "{username}" }
+                            }
+                            match kind {
+                                None => rsx! {
+                                    button { class: "button", r#type: "button", "aria-label": "Add {username}", onclick: move |_| befriend(app, id, RelationshipAction::Friend), "Add" }
+                                },
+                                Some(RelationshipKind::PendingIn) => rsx! {
+                                    button { class: "button primary", r#type: "button", onclick: move |_| befriend(app, id, RelationshipAction::Friend), "Accept" }
+                                },
+                                Some(RelationshipKind::PendingOut) => rsx! { span { class: "muted", "Request sent" } },
+                                Some(RelationshipKind::Friend) => rsx! { span { class: "muted", "Friends" } },
+                                Some(RelationshipKind::Blocked) => rsx! { span { class: "muted", "Blocked" } },
+                            }
+                        }
+                    }
+                }
             }
         }
     }

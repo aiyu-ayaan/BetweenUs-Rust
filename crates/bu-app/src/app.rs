@@ -270,6 +270,20 @@ fn handle_effect(mut app: App, client: Client, effect: Effect) {
         // shortcut: only clients online at the time know a member left; the
         // server should flag channels whose key outlived a member.
         Effect::NewEpoch(channels) => client.require_new_epoch(channels),
+        Effect::LoadPins(channel_id) => {
+            let shown = {
+                let state = app.state.peek();
+                state.pinned.contains_key(&channel_id) || state.messages.contains_key(&channel_id)
+            };
+            if shown {
+                spawn_forever(async move {
+                    // Best effort: opening the pin list loads it again.
+                    if let Ok(pins) = client.pins(channel_id).await {
+                        app.state.write().set_pins(channel_id, pins);
+                    }
+                });
+            }
+        }
     }
 }
 

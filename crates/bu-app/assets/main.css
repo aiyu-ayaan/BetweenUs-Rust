@@ -517,6 +517,16 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent-strong)
 .skeleton-row span:last-child { width: 55%; height: 14px; border-radius: var(--radius-s); background: var(--bg-input); }
 .skeleton-row:nth-child(odd) span:last-child { width: 35%; }
 
+.pinned-mark { display: flex; align-items: center; color: var(--text-muted); font-size: 12px; }
+.seen { display: flex; justify-content: flex-end; gap: 2px; margin-top: 2px; }
+.pins { display: flex; flex-direction: column; gap: 8px; max-height: 60dvh; overflow-y: auto; }
+.pins li { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 12px; border: 1px solid var(--edge); border-radius: var(--radius-m); background: var(--bg-chat); }
+.pins p { margin: 0; }
+.suggestions { display: flex; flex-direction: column; }
+.field-status { font-size: 13px; color: var(--text-muted); min-height: 1.4em; }
+.field-status.ok { color: var(--ok-text); }
+.field-status.bad { color: var(--danger-text); }
+
 /* ---------- members ---------- */
 
 .members { grid-column: 3; grid-row: 1; width: var(--side-width); min-height: 0; overflow-y: auto; padding: 8px; background: var(--bg-sidebar); }

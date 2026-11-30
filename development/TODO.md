@@ -51,7 +51,8 @@ Design docs: [docs/](docs/). Start with [ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 - [ ] App shell: rail, sidebar, chat, member list with design tokens (#31)
 - [ ] Auth screens, guild and channel flows, DMs, messages (#32)
-- [ ] Attachments, pins, read receipts in the UI
+- [x] Pins, read receipts (seen by), username check, friend search in the UI (#32)
+- [ ] Attachments in the UI
 - [x] Settings: profile, devices, appearance
 - [x] Admin panel screens (sign-in providers, domains, users)
 - [ ] Desktop build (keychain session, OAuth loopback)

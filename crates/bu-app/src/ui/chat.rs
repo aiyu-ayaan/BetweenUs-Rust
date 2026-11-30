@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use bu_client::gateway::sleep;
-use bu_client::proto::chat::{ChannelKind, HistoryQuery, MessageKind};
+use bu_client::proto::chat::{ChannelKind, HistoryQuery, MessageKind, ReadState};
 use bu_client::proto::gateway::ClientFrame;
 use bu_client::{ChatMessage, Method, State, segment};
 use chrono::{DateTime, Local, TimeDelta, Utc};
@@ -40,6 +40,9 @@ struct Row {
     grouped: bool,
     mine: bool,
     deletable: bool,
+    pinned: bool,
+    /// Members whose reading stops at this message.
+    seen: Vec<(Uuid, String)>,
 }
 
 fn rows(state: &State, channel_id: Uuid, moderator: bool) -> Vec<Row> {
@@ -108,9 +111,30 @@ fn rows(state: &State, channel_id: Uuid, moderator: bool) -> Vec<Row> {
                 grouped,
                 mine,
                 deletable: mine || moderator,
+                pinned: message.pinned,
+                seen: seen_here(state, channel_id, message.id, author),
             }
         })
         .collect()
+}
+
+/// Who has read up to exactly this message, leaving out its author.
+fn seen_here(
+    state: &State,
+    channel_id: Uuid,
+    message_id: Uuid,
+    author: Option<Uuid>,
+) -> Vec<(Uuid, String)> {
+    let mut seen: Vec<(Uuid, String)> = state
+        .reads
+        .get(&channel_id)
+        .into_iter()
+        .flatten()
+        .filter(|(user, read)| **read == message_id && Some(**user) != author)
+        .filter_map(|(user, _)| state.user(*user).map(|u| (*user, display_name(u))))
+        .collect();
+    seen.sort_by(|a, b| a.1.cmp(&b.1));
+    seen
 }
 
 #[component]
@@ -133,6 +157,14 @@ pub fn ChatView(channel_id: Uuid, pane: Signal<MemberPane>, has_members: bool) -
             state.write().messages.entry(channel_id).or_default();
         }
         spawn(async move {
+            // Receipts are extra: the page still shows if this fails.
+            if before.is_none()
+                && let Ok(reads) = client
+                    .get::<Vec<ReadState>>(&format!("/api/channels/{channel_id}/read-states"))
+                    .await
+            {
+                state.write().set_reads(channel_id, &reads);
+            }
             let query = HistoryQuery {
                 before,
                 after: None,
@@ -241,6 +273,11 @@ pub fn ChatView(channel_id: Uuid, pane: Signal<MemberPane>, has_members: bool) -
                 span { class: "encrypted", title: "Messages are encrypted on your device",
                     Svg { icon: Icon::Lock, size: 14 }
                     span { "Encrypted" }
+                }
+                IconButton {
+                    icon: Icon::Pin,
+                    label: "Pinned messages",
+                    onclick: move |_| modal.set(Some(Modal::Pins(channel_id))),
                 }
                 if let Some(partner) = partner {
                     IconButton {
@@ -412,6 +449,14 @@ fn MessageRow(channel_id: Uuid, row: Row, reply: Signal<Option<Uuid>>) -> Elemen
         }
     };
 
+    let pin = move |pinned: bool| {
+        let client = app.api();
+        let path = format!("/api/channels/{channel_id}/pins/{id}");
+        // The gateway reports the change, which updates the flag.
+        let method = if pinned { Method::DELETE } else { Method::PUT };
+        app.run(async move { client.act(method, &path, None).await });
+    };
+
     rsx! {
         if let Some(day) = &row.day {
             div { class: "day", span { "{day}" } }
@@ -437,6 +482,9 @@ fn MessageRow(channel_id: Uuid, row: Row, reply: Signal<Option<Uuid>>) -> Elemen
                     }
                 }
                 div { class: "message-body",
+                    if row.pinned {
+                        small { class: "pinned-mark", Svg { icon: Icon::Pin, size: 12 } " Pinned" }
+                    }
                     if !row.grouped {
                         div { class: "message-head",
                             button { class: "author", r#type: "button", onclick: profile, "{row.name}" }
@@ -507,10 +555,31 @@ fn MessageRow(channel_id: Uuid, row: Row, reply: Signal<Option<Uuid>>) -> Elemen
                             }
                         }
                     }
+                    if !row.seen.is_empty() {
+                        div {
+                            class: "seen",
+                            role: "img",
+                            "aria-label": "Seen by {seen_names(&row.seen)}",
+                            title: "Seen by {seen_names(&row.seen)}",
+                            for (user, name) in row.seen.iter().cloned() {
+                                Avatar { key: "{user}", id: user, name, size: 16 }
+                            }
+                        }
+                    }
                 }
                 div { class: "message-tools", role: "toolbar", "aria-label": "Message actions",
                     IconButton { icon: Icon::Smile, label: "Add reaction", size: 18, pressed: picking(), onclick: move |_| picking.toggle() }
                     IconButton { icon: Icon::Reply, label: "Reply", size: 18, onclick: move |_| reply.set(Some(id)) }
+                    IconButton {
+                        icon: Icon::Pin,
+                        label: if row.pinned { "Unpin" } else { "Pin" },
+                        size: 18,
+                        pressed: row.pinned,
+                        onclick: {
+                            let pinned = row.pinned;
+                            move |_| pin(pinned)
+                        },
+                    }
                     if row.mine && row.text.is_some() {
                         IconButton {
                             icon: Icon::Pencil,
@@ -552,6 +621,11 @@ fn MessageRow(channel_id: Uuid, row: Row, reply: Signal<Option<Uuid>>) -> Elemen
             }
         }
     }
+}
+
+fn seen_names(seen: &[(Uuid, String)]) -> String {
+    let names: Vec<&str> = seen.iter().map(|(_, name)| name.as_str()).collect();
+    names.join(", ")
 }
 
 #[component]

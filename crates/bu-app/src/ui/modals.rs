@@ -13,7 +13,7 @@ use dioxus::prelude::*;
 use uuid::Uuid;
 
 use super::friends::{befriend, unfriend};
-use super::{Avatar, Dialog, Field, Icon, Svg, display_name};
+use super::{Avatar, Dialog, Field, Icon, Svg, display_name, when};
 use crate::app::{App, use_app};
 
 const INVITE_DAYS: i64 = 7;
@@ -28,6 +28,7 @@ pub enum Modal {
     Invite(Uuid),
     RenameServer(Uuid),
     NewDm,
+    Pins(Uuid),
     Profile { user: Uuid, guild: Option<Uuid> },
     Confirm(Confirm),
 }
@@ -121,6 +122,7 @@ pub fn ModalHost() -> Element {
         Modal::Invite(guild) => rsx! { InvitePeople { guild, onclose: close } },
         Modal::RenameServer(guild) => rsx! { RenameServer { guild, onclose: close } },
         Modal::NewDm => rsx! { NewDm { onclose: close } },
+        Modal::Pins(channel) => rsx! { Pins { key: "{channel}", channel, onclose: close } },
         Modal::Profile { user, guild } => {
             rsx! { Profile { key: "{user}", user, guild, onclose: close } }
         }
@@ -478,6 +480,76 @@ fn NewDm(onclose: EventHandler<()>) -> Element {
                         if count > 1 { "Create group" } else { "Open conversation" }
                     }
                 }
+            }
+        }
+    }
+}
+
+/// Id, author, time, and the text if a key opens it.
+type Pinned = (Uuid, String, String, Option<String>);
+
+#[component]
+fn Pins(channel: Uuid, onclose: EventHandler<()>) -> Element {
+    let app = use_app();
+    let mut failed = use_signal(|| None::<String>);
+    // Loaded once here; the gateway keeps it current afterwards.
+    use_future(move || async move {
+        let mut state = app.state;
+        match app.api().pins(channel).await {
+            Ok(pins) => state.write().set_pins(channel, pins),
+            Err(err) => failed.set(Some(err.to_string())),
+        }
+    });
+    let pins: Option<Vec<Pinned>> = app.state.read().pinned.get(&channel).map(|list| {
+        list.iter()
+            .map(|item| {
+                let author = item.message.author.as_ref().map(display_name);
+                (
+                    item.message.id,
+                    author.unwrap_or_else(|| "Deleted account".to_owned()),
+                    when(item.message.created_at),
+                    item.body.as_ref().map(|b| b.text.clone()),
+                )
+            })
+            .collect()
+    });
+
+    rsx! {
+        Dialog { title: "Pinned messages", onclose,
+            if let Some(message) = failed() {
+                p { class: "form-error", role: "alert", "{message}" }
+            }
+            match pins {
+                None => rsx! { p { class: "muted", role: "status", "Loading pins" } },
+                Some(list) if list.is_empty() => rsx! {
+                    p { class: "muted", "Nothing is pinned here. Pin a message from its toolbar." }
+                },
+                Some(list) => rsx! {
+                    ul { class: "pins",
+                        for (id, author, at, text) in list {
+                            li { key: "{id}",
+                                div { class: "message-head",
+                                    strong { "{author}" }
+                                    time { "{at}" }
+                                }
+                                match text {
+                                    Some(text) => rsx! { p { class: "text", "{text}" } },
+                                    None => rsx! { p { class: "muted", "This message cannot be opened with the keys you have." } },
+                                }
+                                button {
+                                    class: "link",
+                                    r#type: "button",
+                                    onclick: move |_| {
+                                        let client = app.api();
+                                        let path = format!("/api/channels/{channel}/pins/{id}");
+                                        app.run(async move { client.delete(&path).await });
+                                    },
+                                    "Unpin"
+                                }
+                            }
+                        }
+                    }
+                },
             }
         }
     }

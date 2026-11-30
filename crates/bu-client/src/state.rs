@@ -3,7 +3,9 @@
 use std::collections::HashMap;
 
 use bu_crypto::MessageBody;
-use bu_proto::chat::{Channel, ChannelKind, GuildWithChannels, Member, Message, ReactionCount};
+use bu_proto::chat::{
+    Channel, ChannelKind, GuildWithChannels, Member, Message, ReactionCount, ReadState,
+};
 use bu_proto::gateway::{PresenceStatus, ServerEvent};
 use bu_proto::users::{CurrentUser, PublicUser, Relationship};
 use chrono::{DateTime, Utc};
@@ -28,6 +30,8 @@ pub enum Effect {
     ShareKeys(Vec<Uuid>),
     /// Someone left these channels: the next message needs a new key.
     NewEpoch(Vec<Uuid>),
+    /// The pins of this channel changed.
+    LoadPins(Uuid),
 }
 
 #[derive(Default)]
@@ -45,6 +49,10 @@ pub struct State {
     pub messages: HashMap<Uuid, Vec<ChatMessage>>,
     /// Counts device sign-ins and sign-outs, so an open list knows to reload.
     pub devices_revision: u64,
+    /// Channel to what each other member has read ("seen by").
+    pub reads: HashMap<Uuid, HashMap<Uuid, Uuid>>,
+    /// Pinned messages, newest first, for channels that asked for them.
+    pub pinned: HashMap<Uuid, Vec<ChatMessage>>,
     typing: HashMap<Uuid, HashMap<Uuid, DateTime<Utc>>>,
 }
 
@@ -153,6 +161,35 @@ impl State {
         }
     }
 
+    /// Where each other member has read to, from `GET read-states`.
+    pub fn set_reads(&mut self, channel_id: Uuid, states: &[ReadState]) {
+        for read in states {
+            self.mark_seen(channel_id, read.user_id, read.last_message_id);
+        }
+    }
+
+    /// Read positions only move forward, so a late reply cannot undo an event.
+    fn mark_seen(&mut self, channel_id: Uuid, user_id: Uuid, message_id: Uuid) {
+        let slot = if Some(user_id) == self.my_id() {
+            self.read.entry(channel_id).or_insert(message_id)
+        } else {
+            self.reads
+                .entry(channel_id)
+                .or_default()
+                .entry(user_id)
+                .or_insert(message_id)
+        };
+        *slot = (*slot).max(message_id);
+    }
+
+    /// Stores the pin list and corrects the flag on loaded messages.
+    pub fn set_pins(&mut self, channel_id: Uuid, pins: Vec<ChatMessage>) {
+        for item in self.messages.get_mut(&channel_id).into_iter().flatten() {
+            item.message.pinned = pins.iter().any(|p| p.message.id == item.message.id);
+        }
+        self.pinned.insert(channel_id, pins);
+    }
+
     /// Retries every message of a channel that has no body yet.
     pub fn reopen(&mut self, channel_id: Uuid, open: impl Fn(&Message) -> Option<MessageBody>) {
         // An unloaded channel must stay unloaded, not become an empty one.
@@ -258,10 +295,16 @@ impl State {
                 self.members.clear();
                 self.messages.clear();
                 self.typing.clear();
+                self.reads.clear();
+                self.pinned.clear();
+                self.devices_revision += 1;
             }
             ServerEvent::Resync => {
                 self.members.clear();
                 self.messages.clear();
+                self.reads.clear();
+                self.pinned.clear();
+                self.devices_revision += 1;
             }
             ServerEvent::MessageCreate(message) => {
                 let channel_id = message.channel_id;
@@ -302,7 +345,13 @@ impl State {
                 return (known && sync).then_some(Effect::SyncKeys(channel_id));
             }
             ServerEvent::MessageDelete(gone) => {
-                if let Some(list) = self.messages.get_mut(&gone.channel_id) {
+                for list in [
+                    self.messages.get_mut(&gone.channel_id),
+                    self.pinned.get_mut(&gone.channel_id),
+                ]
+                .into_iter()
+                .flatten()
+                {
                     list.retain(|m| m.message.id != gone.id);
                 }
             }
@@ -315,10 +364,9 @@ impl State {
                 self.react(r.channel_id, r.message_id, &r.emoji, mine, false);
             }
             ServerEvent::ReadStateUpdate(read) => {
-                if Some(read.user_id) == self.my_id() {
-                    self.read.insert(read.channel_id, read.last_message_id);
-                }
+                self.mark_seen(read.channel_id, read.user_id, read.last_message_id);
             }
+            ServerEvent::PinsUpdate(pins) => return Some(Effect::LoadPins(pins.channel_id)),
             ServerEvent::TypingStart(t) => {
                 if Some(t.user_id) != self.my_id() {
                     self.typing
@@ -412,7 +460,6 @@ impl State {
             }
             // Calls and device grants have no UI yet.
             ServerEvent::HeartbeatAck(_)
-            | ServerEvent::PinsUpdate(_)
             | ServerEvent::VoiceStateUpdate(_)
             | ServerEvent::VaultGrantRequest(_)
             | ServerEvent::Signal(_)

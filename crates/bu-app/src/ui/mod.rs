@@ -13,8 +13,10 @@ pub mod shell;
 use std::time::Duration;
 
 use bu_client::gateway::sleep;
+use bu_client::proto::auth::UsernameProblem;
 use bu_client::proto::gateway::PresenceStatus;
 use bu_client::proto::users::PublicUser;
+use bu_client::{Client, SessionStore};
 use chrono::{DateTime, Local, Utc};
 use dioxus::prelude::*;
 use uuid::Uuid;
@@ -23,6 +25,7 @@ use crate::app::use_app;
 pub use icons::{Icon, Svg};
 
 const TOAST_SECS: u64 = 6;
+const CHECK_AFTER_MS: u64 = 400;
 /// Avatar fills; `main.css` defines `.tone-0` to `.tone-5`.
 const TONES: u8 = 6;
 
@@ -147,6 +150,46 @@ pub fn IconButton(
     }
 }
 
+/// Whether the typed username is free, asked shortly after typing stops.
+/// `own` is the name the account already has, which needs no check.
+#[component]
+pub fn UsernameStatus(
+    server: String,
+    username: ReadSignal<String>,
+    own: Option<String>,
+) -> Element {
+    let current = username();
+    let unchanged = own.as_deref() == Some(current.as_str());
+    let check = use_resource(use_reactive!(|server| async move {
+        let name = username();
+        if name.len() < 2 {
+            return None;
+        }
+        // A newer keystroke cancels this wait.
+        sleep(Duration::from_millis(CHECK_AFTER_MS)).await;
+        let client = Client::new(&server, SessionStore::NONE);
+        client.username_available(&name).await.ok()
+    }));
+    let answer = check
+        .read()
+        .clone()
+        .flatten()
+        .filter(|a| a.username == current);
+    let (class, text) = match answer {
+        _ if unchanged || current.is_empty() => ("", String::new()),
+        _ if current.len() < 2 => ("", "At least 2 characters.".to_owned()),
+        Some(a) if a.available => ("ok", format!("{current} is available.")),
+        Some(a) if a.reason == Some(UsernameProblem::Taken) => {
+            ("bad", format!("{current} is taken."))
+        }
+        Some(_) => ("bad", "Use letters, digits, _ . and - only.".to_owned()),
+        None => ("", "Checking".to_owned()),
+    };
+    rsx! {
+        p { class: "field-status {class}", "aria-live": "polite", "{text}" }
+    }
+}
+
 /// A labelled input.
 #[component]
 pub fn Field(
@@ -160,25 +203,38 @@ pub fn Field(
     #[props(default)] autofocus: bool,
     #[props(default = 256)] max: usize,
 ) -> Element {
+    // The hint describes the input without becoming part of its name.
+    let hint_id = use_hook(|| format!("hint-{}", Uuid::now_v7().simple()));
+    let described_by = hint.is_some().then(|| hint_id.clone());
     rsx! {
-        label { class: "field",
-            span { class: "field-label",
-                "{label}"
-                if required {
-                    span { class: "required", "aria-hidden": "true", " *" }
+        div { class: "field",
+            label { class: "field",
+                span { class: "field-label",
+                    "{label}"
+                    if required {
+                        span { class: "required", "aria-hidden": "true", " *" }
+                    }
+                }
+                input {
+                    r#type: "{kind}",
+                    value: "{value}",
+                    autocomplete: "{autocomplete}",
+                    "aria-describedby": described_by,
+                    required,
+                    autofocus,
+                    // Browsers honour `autofocus` only at page load.
+                    onmounted: move |e| async move {
+                        if autofocus {
+                            // A closed dialog refuses focus and focuses on open.
+                            let _ = e.set_focus(true).await;
+                        }
+                    },
+                    maxlength: "{max}",
+                    oninput: move |e| oninput.call(e.value()),
                 }
             }
-            input {
-                r#type: "{kind}",
-                value: "{value}",
-                autocomplete: "{autocomplete}",
-                required,
-                autofocus,
-                maxlength: "{max}",
-                oninput: move |e| oninput.call(e.value()),
-            }
             if let Some(hint) = hint {
-                span { class: "hint", "{hint}" }
+                span { class: "hint", id: "{hint_id}", "{hint}" }
             }
         }
     }

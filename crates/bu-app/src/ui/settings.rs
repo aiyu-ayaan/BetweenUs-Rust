@@ -5,7 +5,7 @@ use bu_client::proto::users::{CurrentUser, Device, UpdateProfile};
 use dioxus::prelude::*;
 
 use super::admin::{Audit, Overview, SignInSettings, Users};
-use super::{Dialog, Field, Icon, Svg, when};
+use super::{Dialog, Field, Icon, Svg, UsernameStatus, when};
 use crate::app::{Theme, use_app};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -160,7 +160,12 @@ fn Profile(me: Me) -> Element {
         form { class: "form card", onsubmit: submit,
             h3 { "Profile" }
             Field { label: "Display name", value: display(), max: 64, oninput: move |v| display.set(v) }
-            Field { label: "Username", value: username(), required: true, max: 32, oninput: move |v| username.set(v) }
+            Field { label: "Username", value: username(), required: true, max: 32, oninput: move |v: String| username.set(v.to_lowercase()) }
+            UsernameStatus {
+                server: app.api().base().to_owned(),
+                username,
+                own: app.state.read().me.as_ref().map(|m| m.username.clone()),
+            }
             Field { label: "Email", kind: "email", value: email(), autocomplete: "email", oninput: move |v| email.set(v) }
             Field { label: "Status message", value: custom(), max: 128, oninput: move |v| custom.set(v) }
             label { class: "field",
@@ -260,7 +265,10 @@ fn DeleteAccount(has_password: bool) -> Element {
 #[component]
 fn Devices() -> Element {
     let app = use_app();
+    // A memo, so only device changes reload the list.
+    let revision = use_memo(move || app.state.read().devices_revision);
     let mut devices = use_resource(move || async move {
+        revision();
         app.api()
             .get::<Vec<Device>>("/api/devices")
             .await
