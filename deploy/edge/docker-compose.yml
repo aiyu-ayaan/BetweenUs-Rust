@@ -1,0 +1,27 @@
+# Edge VM stack: STUN + opt-in fallback relay. Needs a public IP.
+name: betweenus-edge
+
+services:
+  coturn:
+    image: coturn/coturn:latest
+    restart: unless-stopped
+    network_mode: host
+    command:
+      - -n
+      - --listening-port=3478
+      - --min-port=49152
+      - --max-port=49252
+      - --external-ip=${BU_EDGE_PUBLIC_IP}
+      - --realm=${BU_TURN_REALM:-betweenus}
+      - --use-auth-secret
+      - --static-auth-secret=${BU_TURN_SECRET}
+      - --fingerprint
+      - --no-cli
+      - --no-tls
+      - --no-dtls
+      - --no-multicast-peers
+      - --denied-peer-ip=10.0.0.0-10.255.255.255
+      - --denied-peer-ip=172.16.0.0-172.31.255.255
+      - --denied-peer-ip=192.168.0.0-192.168.255.255
+      - --total-quota=20
+      - --log-file=stdout

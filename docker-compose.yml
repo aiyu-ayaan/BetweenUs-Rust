@@ -1,0 +1,45 @@
+# Home server stack. Configure everything in .env (see .env.example).
+name: betweenus
+
+services:
+  server:
+    build: .
+    image: betweenus/server:latest
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      BU_MEDIA_DIR: /data/media
+      BU_LOG_DIR: /data/logs
+      BU_WEB_DIR: /app/web
+      BU_LISTEN: 0.0.0.0:8080
+    ports:
+      - "${BU_HTTP_PORT:-8080}:8080"
+    volumes:
+      - ${BU_MEDIA_PATH:-./data/media}:/data/media
+      - ${BU_LOG_PATH:-./data/logs}:/data/logs
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    env_file: .env
+    # Tuned for small hosts; raise on bigger machines.
+    command: postgres -c shared_buffers=64MB -c max_connections=30 -c work_mem=4MB
+    volumes:
+      - ${BU_POSTGRES_PATH:-./data/postgres}:/var/lib/postgresql/data
+      - ${BU_BACKUP_PATH:-./data/backups}:/backups
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      retries: 10
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN}
+    depends_on: [server]
+    profiles: [tunnel]
