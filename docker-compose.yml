@@ -7,7 +7,11 @@ services:
     image: betweenus/server:latest
     restart: unless-stopped
     env_file: .env
+    # Runs as your user locally (scripts/init-env.sh sets BU_UID/BU_GID), UID 10001 by default.
+    user: "${BU_UID:-10001}:${BU_GID:-10001}"
     environment:
+      # Inside compose the database is the `postgres` service, whatever .env says for local runs.
+      DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
       BU_MEDIA_DIR: /data/media
       BU_LOG_DIR: /data/logs
       BU_WEB_DIR: /app/web
@@ -32,6 +36,9 @@ services:
     env_file: .env
     # Tuned for small hosts; raise on bigger machines.
     command: postgres -c shared_buffers=64MB -c max_connections=30 -c work_mem=4MB
+    # Loopback only: lets `cargo run` on this machine reach the database. Not exposed to the network.
+    ports:
+      - "127.0.0.1:${BU_POSTGRES_PORT:-5432}:5432"
     volumes:
       - ${BU_POSTGRES_PATH:-./data/postgres}:/var/lib/postgresql/data
       - ${BU_BACKUP_PATH:-./data/backups}:/backups

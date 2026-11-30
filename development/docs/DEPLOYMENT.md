@@ -9,6 +9,28 @@ next to `docker-compose.yml`.
 |---|---|---|
 | `docker-compose.yml` | home server | `server` (bu-server + web client), `postgres`, `cloudflared` |
 | `deploy/edge/docker-compose.yml` | public edge VM | `coturn` (STUN + fallback relay) |
+| `docker-compose.test.yml` | dev machine | throwaway `postgres` on `:55432` for `cargo test` |
+
+### Run locally (same stack as production)
+
+```bash
+scripts/init-env.sh              # .env with random secrets, BU_UID/BU_GID = you, data/ folders
+docker compose up -d --build     # server + Postgres; http://localhost:8080, Swagger at /api/docs
+```
+
+The first account registered becomes the server admin.
+
+Developing the server without rebuilding the image:
+
+```bash
+docker compose up -d postgres    # published on 127.0.0.1:BU_POSTGRES_PORT only
+cargo run -p bu-server           # reads .env; DATABASE_URL points at localhost
+```
+
+- `DATABASE_URL` in `.env` is for `cargo run`; inside compose the server always
+  connects to the `postgres` service.
+- The server container runs as `BU_UID:BU_GID`, so it can write `data/` on your
+  machine. On a server, leave the default 10001 and `chown` the data paths.
 
 ## 2. Storage locations
 
@@ -46,7 +68,7 @@ mkdir -p "$BU_MEDIA_PATH" "$BU_LOG_PATH" && sudo chown -R 10001:10001 "$BU_MEDIA
 ## 3. Home server
 
 ```bash
-cp .env.example .env        # fill in secrets and paths
+scripts/init-env.sh         # or cp .env.example .env and fill in secrets; set paths
 docker compose --profile tunnel up -d   # server, postgres, cloudflared
 docker compose logs -f server
 ```

@@ -1,12 +1,16 @@
 //! BetweenUs server: every service in one binary; `BU_SERVICES` picks which
 //! routers mount. See `development/docs/ARCHITECTURE.md`.
 
+pub mod admin;
+pub mod auth;
 pub mod bus;
 pub mod config;
 pub mod crypto;
+pub mod db;
 pub mod error;
 pub mod health;
 pub mod state;
+pub mod users;
 
 use axum::Router;
 use tower_http::cors::CorsLayer;
@@ -71,7 +75,14 @@ impl Modify for BearerAuth {
 
 /// The full HTTP app for the configured services.
 pub fn app(state: AppState) -> Router {
-    let api = OpenApiRouter::with_openapi(ApiDoc::openapi()).merge(health::router());
+    let cfg = &state.cfg;
+    let mut api = OpenApiRouter::with_openapi(ApiDoc::openapi()).merge(health::router());
+    if cfg.runs(Service::Auth) {
+        api = api.merge(auth::router()).merge(users::router());
+    }
+    if cfg.runs(Service::Admin) {
+        api = api.merge(admin::router());
+    }
 
     let (router, openapi) = api.split_for_parts();
     router

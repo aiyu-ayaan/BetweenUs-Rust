@@ -57,8 +57,9 @@ Planned crates (ARCHITECTURE §2): `bu-proto`, `bu-crypto`, `bu-client`,
 ## Commands
 
 ```bash
-cp .env.example .env                    # then set the secrets
+scripts/init-env.sh                     # .env with random secrets + data/ folders
 docker compose up -d                    # server + postgres
+docker compose up -d postgres && cargo run -p bu-server   # local dev without the image
 docker compose --profile tunnel up -d   # plus cloudflared
 # tests need Postgres on :55432
 docker compose -f docker-compose.test.yml up -d
