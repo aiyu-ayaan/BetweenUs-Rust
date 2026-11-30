@@ -72,7 +72,7 @@ Token response: `{access_token, refresh_token, expires_in, user, must_change_pas
 | POST | `/api/guilds/{id}/channels` | create text, voice or category (owner) |
 | GET/PATCH/DELETE | `/api/channels/{id}` | read, edit, delete |
 | GET | `/api/guilds/{id}/members` | member list |
-| PATCH | `/api/guilds/{id}/members/@me` | own nickname |
+| PATCH | `/api/guilds/{id}/members/{user}` | nickname (self or owner); `share_history` (owner, ENCRYPTION.md §6) |
 | DELETE | `/api/guilds/{id}/members/{user}` | leave (self) or kick (owner) |
 | GET/POST | `/api/guilds/{id}/invites` | list, create invite (max uses, expiry) |
 | GET | `/api/invites/{code}` | invite preview (guild name, member count) |

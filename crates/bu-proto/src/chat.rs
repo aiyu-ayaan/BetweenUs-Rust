@@ -144,9 +144,12 @@ pub struct Member {
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, ToSchema)]
 pub struct UpdateMember {
+    /// Own nickname, or any member's for the owner.
     #[serde(default, deserialize_with = "crate::double_option")]
     #[schema(value_type = Option<String>)]
     pub nickname: Option<Option<String>>,
+    /// Owner only: members holding older channel keys share them with this member.
+    pub share_history: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -166,9 +169,6 @@ pub struct CreateInvite {
     pub max_uses: Option<i32>,
     /// Seconds until expiry; null = never.
     pub max_age_secs: Option<i64>,
-    /// Let the new member read history from before they joined.
-    #[serde(default)]
-    pub share_history: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]

@@ -4,6 +4,7 @@
 pub mod admin;
 pub mod auth;
 pub mod bus;
+pub mod chat;
 pub mod config;
 pub mod crypto;
 pub mod db;
@@ -79,6 +80,9 @@ pub fn app(state: AppState) -> Router {
     let mut api = OpenApiRouter::with_openapi(ApiDoc::openapi()).merge(health::router());
     if cfg.runs(Service::Auth) {
         api = api.merge(auth::router()).merge(users::router());
+    }
+    if cfg.runs(Service::Api) {
+        api = api.merge(chat::router());
     }
     if cfg.runs(Service::Admin) {
         api = api.merge(admin::router());
