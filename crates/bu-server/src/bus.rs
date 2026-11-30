@@ -1,8 +1,8 @@
 //! Event bus (PROTOCOL.md §4). Every write publishes `{audience, event}`;
 //! gateway sockets subscribe and forward events addressed to their user.
 //!
-//! shortcut: in-process `tokio::sync::broadcast` only; add Valkey pub/sub
-//! (`VALKEY_URL`) when the gateway runs on more than one node (#11).
+//! shortcut: in-process `tokio::sync::broadcast` only; move to Redis pub/sub
+//! (`REDIS_URL`, required by design) in #11.
 
 use std::sync::Arc;
 
