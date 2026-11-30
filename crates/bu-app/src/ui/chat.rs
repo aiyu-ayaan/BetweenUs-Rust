@@ -10,15 +10,17 @@ use chrono::{DateTime, Local, TimeDelta, Utc};
 use dioxus::prelude::*;
 use uuid::Uuid;
 
+use super::files::{Attachment, File, MAX_FILE_BYTES};
 use super::modals::{Confirm, Modal};
 use super::shell::{MemberPane, MenuButton, channel_title, dm_partner};
-use super::{Avatar, Icon, IconButton, Svg, bytes, display_name, when};
+use super::{Avatar, Icon, IconButton, Svg, display_name, when};
 use crate::app::use_app;
 
 const PAGE: i64 = 50;
 /// Messages by one author this close together share a header (UI.md §3).
 const GROUP_MINUTES: i64 = 7;
 const MAX_CHARS: usize = 4000;
+const MAX_ATTACHMENTS: usize = 10;
 const TYPING_EVERY_SECS: i64 = 8;
 const REACTIONS: [&str; 8] = ["👍", "❤️", "😂", "🎉", "😮", "😢", "👀", "✅"];
 
@@ -32,7 +34,7 @@ struct Row {
     system: bool,
     /// `None` while no key opens the message.
     text: Option<String>,
-    files: Vec<(String, u64)>,
+    files: Vec<File>,
     edited: bool,
     reply: Option<(String, String)>,
     reactions: Vec<(String, i64, bool)>,
@@ -98,7 +100,7 @@ fn rows(state: &State, channel_id: Uuid, moderator: bool) -> Vec<Row> {
                     .body
                     .iter()
                     .flat_map(|b| &b.attachments)
-                    .map(|f| (f.name.clone(), f.size))
+                    .map(|f| File(f.clone()))
                     .collect(),
                 edited: message.edited_at.is_some(),
                 reply,
@@ -531,9 +533,8 @@ fn MessageRow(channel_id: Uuid, row: Row, reply: Signal<Option<Uuid>>) -> Elemen
                             },
                         }
                     }
-                    for (i, (name, size)) in row.files.iter().enumerate() {
-                        // shortcut: attachments are listed, not downloadable yet.
-                        p { key: "{i}", class: "file", "{name} ({bytes(i64::try_from(*size).unwrap_or(i64::MAX))})" }
+                    for file in row.files.clone() {
+                        Attachment { key: "{file.0.blob_id}", file }
                     }
                     if !row.reactions.is_empty() {
                         div { class: "reactions",
@@ -668,6 +669,15 @@ fn TypingLine(channel_id: Uuid) -> Element {
     }
 }
 
+/// A file chosen but not yet sent.
+#[derive(Clone, PartialEq)]
+struct Pending {
+    id: Uuid,
+    name: String,
+    content_type: String,
+    data: std::rc::Rc<[u8]>,
+}
+
 #[component]
 fn Composer(
     channel_id: Uuid,
@@ -679,6 +689,9 @@ fn Composer(
     let mut reply = reply;
     let mut drafts = app.drafts;
     let mut typed_at = use_signal(|| None::<DateTime<Utc>>);
+    // Chosen files wait here until the message is sent.
+    let mut files = use_signal(Vec::<Pending>::new);
+    let mut uploading = use_signal(|| false);
     let draft = drafts.read().get(&channel_id).cloned().unwrap_or_default();
     let lines = draft.split('\n').count().min(8);
     let placeholder = if private {
@@ -699,7 +712,7 @@ fn Composer(
     let mut send = move || {
         let text = drafts.peek().get(&channel_id).cloned().unwrap_or_default();
         let text = text.trim().to_owned();
-        if text.is_empty() {
+        if (text.is_empty() && files.peek().is_empty()) || *uploading.peek() {
             return;
         }
         drafts.write().remove(&channel_id);
@@ -707,8 +720,31 @@ fn Composer(
         let reply_to = reply.replace(None);
         let client = app.api();
         let mut state = app.state;
-        app.run(async move {
-            match client.send_text(channel_id, &text, reply_to).await {
+        let attached = files.peek().clone();
+        uploading.set(!attached.is_empty());
+        // Component-scoped when files are involved: leaving the channel cancels
+        // an upload. Plain text must always finish.
+        let with_files = !attached.is_empty();
+        let task = async move {
+            let result = async {
+                let mut refs = Vec::with_capacity(attached.len());
+                for file in &attached {
+                    refs.push(
+                        client
+                            .upload_file(&file.name, &file.content_type, &file.data)
+                            .await?,
+                    );
+                }
+                client.send_message(channel_id, &text, refs, reply_to).await
+            }
+            .await;
+            if with_files {
+                uploading.set(false);
+                if result.is_ok() {
+                    files.write().clear();
+                }
+            }
+            match result {
                 Ok(item) => {
                     state.write().upsert_message(item);
                     Ok(())
@@ -725,7 +761,44 @@ fn Composer(
                     Err(err)
                 }
             }
-        });
+        };
+        if with_files {
+            spawn(async move {
+                if let Err(err) = task.await {
+                    app.error(&err);
+                }
+            });
+        } else {
+            app.run(task);
+        }
+    };
+
+    let pick = move |event: FormEvent| async move {
+        for file in event.files() {
+            let name = file.name();
+            let mut toast = app.toast;
+            if files.peek().len() >= MAX_ATTACHMENTS {
+                toast.set(Some(format!(
+                    "A message holds at most {MAX_ATTACHMENTS} files."
+                )));
+                break;
+            }
+            if file.size() > MAX_FILE_BYTES {
+                toast.set(Some(format!("{name} is larger than 100 MB.")));
+                continue;
+            }
+            match file.read_bytes().await {
+                Ok(data) => files.write().push(Pending {
+                    id: Uuid::now_v7(),
+                    name,
+                    content_type: file
+                        .content_type()
+                        .unwrap_or_else(|| "application/octet-stream".to_owned()),
+                    data: data.to_vec().into(),
+                }),
+                Err(_) => toast.set(Some(format!("{name} could not be read."))),
+            }
+        }
     };
 
     rsx! {
@@ -741,7 +814,36 @@ fn Composer(
                     IconButton { icon: Icon::X, label: "Cancel reply", size: 16, onclick: move |_| reply.set(None) }
                 }
             }
+            if !files.read().is_empty() {
+                ul { class: "pending", "aria-label": "Files to send",
+                    for file in files() {
+                        li { key: "{file.id}",
+                            span { class: "file-name", "{file.name}" }
+                            IconButton {
+                                icon: Icon::X,
+                                label: "Remove {file.name}",
+                                size: 14,
+                                onclick: move |_| files.write().retain(|f| f.id != file.id),
+                            }
+                        }
+                    }
+                    if uploading() {
+                        li { role: "status", "Encrypting and uploading" }
+                    }
+                }
+            }
             div { class: "composer-row",
+                label { class: "attach", title: "Attach files",
+                    Svg { icon: Icon::Plus }
+                    input {
+                        class: "sr-only",
+                        r#type: "file",
+                        multiple: true,
+                        "aria-label": "Attach files",
+                        disabled: uploading(),
+                        onchange: pick,
+                    }
+                }
                 textarea {
                     "aria-label": "{placeholder}",
                     placeholder: "{placeholder}",
@@ -769,7 +871,7 @@ fn Composer(
                         }
                     },
                 }
-                button { class: "send", r#type: "submit", title: "Send", "aria-label": "Send", disabled: draft.trim().is_empty(),
+                button { class: "send", r#type: "submit", title: "Send", "aria-label": "Send", disabled: uploading() || (draft.trim().is_empty() && files.read().is_empty()),
                     Svg { icon: Icon::Send }
                 }
             }

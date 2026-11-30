@@ -8,7 +8,7 @@ pub mod gateway;
 pub mod state;
 
 pub use api::{Client, SessionStore, segment};
-pub use bu_crypto::MessageBody;
+pub use bu_crypto::{FileRef, MessageBody};
 pub use bu_proto as proto;
 pub use reqwest::Method;
 pub use state::{ChatMessage, State};

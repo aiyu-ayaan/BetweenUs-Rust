@@ -236,6 +236,11 @@ decrypt it.
 - Decrypted history cache sealed with a per-device key from the keychain;
   without a keychain, history stays in memory. Sign-out destroys the key.
 
+In the app, a file is sealed and opened in memory (limit 100 MiB). Only PNG,
+JPEG, GIF and WebP are previewed; every other type is saved as
+`application/octet-stream`, because a page opened from an in-memory address
+runs with the app's origin.
+
 Current state (`bu-client`): vault and channel keys live in memory only, and the
 escrow door reopens the vault on every launch, so no device key is registered
 and nothing decrypted is cached. The one thing stored is the refresh token with

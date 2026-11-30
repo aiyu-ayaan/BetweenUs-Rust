@@ -246,6 +246,36 @@ impl Client {
         Ok(Some(tokens))
     }
 
+    /// `PUT` raw bytes, such as one upload chunk.
+    pub(crate) async fn put_bytes(&self, path: &str, bytes: Vec<u8>) -> Result<()> {
+        let mut token = self.access_token();
+        for retry in [false, true] {
+            let mut request = self
+                .0
+                .http
+                .put(format!("{}{path}", self.0.base))
+                .header("content-type", "application/octet-stream")
+                .body(bytes.clone());
+            if let Some(token) = &token {
+                request = request.bearer_auth(token);
+            }
+            let response = request.send().await.map_err(network)?;
+            match &token {
+                Some(stale) if !retry && response.status() == reqwest::StatusCode::UNAUTHORIZED => {
+                    self.refresh(Some(stale)).await?;
+                    token = self.access_token();
+                }
+                _ => return check(response).await.map(drop),
+            }
+        }
+        Err(Error::SignedOut)
+    }
+
+    pub(crate) async fn get_bytes(&self, path: &str) -> Result<Vec<u8>> {
+        let response = self.send::<Value>(Method::GET, path, None).await?;
+        Ok(response.bytes().await.map_err(network)?.to_vec())
+    }
+
     pub async fn get<T: DeserializeOwned>(&self, path: &str) -> Result<T> {
         let response = self.send::<Value>(Method::GET, path, None).await?;
         response.json().await.map_err(network)

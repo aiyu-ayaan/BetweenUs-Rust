@@ -5,7 +5,8 @@ use bu_client::SessionStore;
 #[cfg(target_arch = "wasm32")]
 mod imp {
     use bu_client::SessionStore;
-    use web_sys::{Storage, Window, window};
+    use web_sys::wasm_bindgen::JsCast;
+    use web_sys::{Blob, BlobPropertyBag, HtmlAnchorElement, Storage, Url, Window, window};
 
     pub const DEVICE_NAME: &str = "Web browser";
     /// GitHub and Google redirect back to the page.
@@ -74,6 +75,34 @@ mod imp {
             let _ = window.location().assign(url);
         }
     }
+
+    /// An address for bytes held in memory. `mime` must come from the app's own
+    /// list: a page opened from it runs with this origin.
+    pub fn object_url(bytes: &[u8], mime: &str) -> Option<String> {
+        let parts = js_sys::Array::of1(&js_sys::Uint8Array::from(bytes));
+        let options = BlobPropertyBag::new();
+        options.set_type(mime);
+        let blob = Blob::new_with_u8_array_sequence_and_options(&parts, &options).ok()?;
+        Url::create_object_url_with_blob(&blob).ok()
+    }
+
+    pub fn revoke_url(url: &str) {
+        let _ = Url::revoke_object_url(url);
+    }
+
+    /// Hands a file to the browser's download manager.
+    pub fn save_file(name: &str, url: &str) -> Option<()> {
+        let anchor: HtmlAnchorElement = win()?
+            .document()?
+            .create_element("a")
+            .ok()?
+            .dyn_into()
+            .ok()?;
+        anchor.set_href(url);
+        anchor.set_download(name);
+        anchor.click();
+        Some(())
+    }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -105,9 +134,24 @@ mod imp {
     }
 
     pub fn redirect(_url: &str) {}
+
+    // shortcut: saving and previewing files is browser-only until the desktop
+    // build has a save dialog.
+    pub fn object_url(_bytes: &[u8], _mime: &str) -> Option<String> {
+        None
+    }
+
+    pub fn revoke_url(_url: &str) {}
+
+    pub fn save_file(_name: &str, _url: &str) -> Option<()> {
+        None
+    }
 }
 
-pub use imp::{DEVICE_NAME, OAUTH, origin, pref, redirect, set_pref, take_oauth_result};
+pub use imp::{
+    DEVICE_NAME, OAUTH, object_url, origin, pref, redirect, revoke_url, save_file, set_pref,
+    take_oauth_result,
+};
 
 pub fn session_store() -> SessionStore {
     imp::session_store()

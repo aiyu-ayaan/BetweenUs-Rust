@@ -158,6 +158,21 @@ async fn two_accounts_talk_end_to_end(pool: PgPool) {
     assert_eq!(last.message.id, edited.message.id);
     assert_eq!(last.body.as_ref().unwrap().text, "hi ada!");
 
+    // A file crosses encrypted, spanning two chunks.
+    let data: Vec<u8> = (0..9_000_000_u32).map(|i| (i % 251) as u8).collect();
+    let file = ada
+        .upload_file("film.bin", "application/octet-stream", &data)
+        .await
+        .unwrap();
+    let sent = ada
+        .send_message(general, "", vec![file], None)
+        .await
+        .unwrap();
+    bo.sync_keys(general).await.unwrap();
+    let body = bo.open(&sent.message).unwrap();
+    let got = bo.download_file(&body.attachments[0]).await.unwrap();
+    assert!(got == data, "file arrived changed");
+
     // After a member leaves, the next message uses a new key they never get.
     let me = bo.me().await.unwrap().id;
     bo.delete(&format!("/api/guilds/{}/members/{me}", guild.id))

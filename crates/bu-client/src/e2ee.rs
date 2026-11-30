@@ -4,15 +4,16 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use bu_crypto::{
-    Key, Keyring, MessageBody, PortableFactor, PublicKey, b64, envelope_epoch, new_key,
-    open_message, open_with_secret, seal_message, seal_with_secret, unb64, unwrap_channel_key,
-    wrap_channel_key,
+    CHUNK_PLAIN, CHUNK_SEALED, FileOpener, FileRef, FileSealer, Key, Keyring, MessageBody,
+    PortableFactor, PublicKey, b64, envelope_epoch, new_key, open_message, open_with_secret,
+    seal_message, seal_with_secret, sealed_size, unb64, unwrap_channel_key, wrap_channel_key,
 };
 use bu_proto::chat::{EditMessage, HistoryQuery, Message, SendMessage};
 use bu_proto::e2ee::{
     ChannelKeys, CreateVault, EscrowResponse, FactorKind, NewWrap, PublishKeys, PublishKeysResult,
     PutEscrow, Recipient, Vault, VaultFactor,
 };
+use bu_proto::media::{StartUpload, UploadStarted};
 use uuid::Uuid;
 
 use crate::{ChatMessage, Client, Error, Result};
@@ -343,15 +344,72 @@ impl Client {
             .collect())
     }
 
-    pub async fn send_text(
+    /// Encrypts a file under its own key and uploads the ciphertext. The
+    /// returned description, key included, belongs inside a message body.
+    pub async fn upload_file(
+        &self,
+        name: &str,
+        content_type: &str,
+        data: &[u8],
+    ) -> Result<FileRef> {
+        let mut sealer = FileSealer::new(data.len() as u64);
+        let start = StartUpload {
+            size: i64::try_from(sealed_size(data.len() as u64))
+                .map_err(|_| bu_crypto::Error::TooLarge)?,
+            purpose: None,
+        };
+        let upload: UploadStarted = self.post("/api/media/uploads", &start).await?;
+        // An empty file is still one (empty) chunk.
+        let chunks: Vec<&[u8]> = if data.is_empty() {
+            vec![data]
+        } else {
+            data.chunks(CHUNK_PLAIN).collect()
+        };
+        for (index, chunk) in chunks.into_iter().enumerate() {
+            let sealed = sealer.seal_chunk(chunk)?;
+            let path = format!("/api/media/uploads/{}/{index}", upload.id);
+            self.put_bytes(&path, sealed).await?;
+        }
+        self.post_empty(&format!("/api/media/uploads/{}/complete", upload.id))
+            .await?;
+        Ok(FileRef {
+            blob_id: upload.id,
+            key: b64(&**sealer.key()),
+            nonce: b64(sealer.nonce()),
+            name: name.to_owned(),
+            content_type: content_type.to_owned(),
+            size: data.len() as u64,
+        })
+    }
+
+    /// Downloads and opens a file. Nothing is returned unless every chunk of
+    /// it authenticated.
+    // shortcut: holds the whole file in memory; use Range requests per chunk
+    // when large files matter.
+    pub async fn download_file(&self, file: &FileRef) -> Result<Vec<u8>> {
+        let sealed = self
+            .get_bytes(&format!("/api/media/{}", file.blob_id))
+            .await?;
+        let mut opener = FileOpener::new(file)?;
+        let mut plain = Vec::with_capacity(sealed.len());
+        for chunk in sealed.chunks(CHUNK_SEALED) {
+            plain.extend(opener.open_chunk(chunk)?);
+        }
+        opener.finish()?;
+        Ok(plain)
+    }
+
+    /// Sends text and already uploaded files as one message.
+    pub async fn send_message(
         &self,
         channel_id: Uuid,
         text: &str,
+        files: Vec<FileRef>,
         reply_to: Option<Uuid>,
     ) -> Result<ChatMessage> {
         let body = MessageBody {
             text: text.to_owned(),
-            attachments: Vec::new(),
+            attachments: files,
             reply_to,
         };
         let mut attempt = 1;
@@ -360,7 +418,7 @@ impl Client {
             let content = seal_message(&key, channel_id, epoch, &body)?;
             let request = SendMessage {
                 content,
-                attachments: Vec::new(),
+                attachments: body.attachments.iter().map(|f| f.blob_id).collect(),
                 reply_to,
                 nonce: Some(Uuid::now_v7().to_string()),
             };
@@ -378,6 +436,16 @@ impl Client {
                 Err(err) => return Err(err),
             }
         }
+    }
+
+    pub async fn send_text(
+        &self,
+        channel_id: Uuid,
+        text: &str,
+        reply_to: Option<Uuid>,
+    ) -> Result<ChatMessage> {
+        self.send_message(channel_id, text, Vec::new(), reply_to)
+            .await
     }
 
     /// Replaces the text of a message, keeping its attachments.

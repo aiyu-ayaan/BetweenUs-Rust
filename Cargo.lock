@@ -481,6 +481,7 @@ dependencies = [
  "chrono",
  "dioxus",
  "futures",
+ "js-sys",
  "serde_json",
  "uuid",
  "web-sys",

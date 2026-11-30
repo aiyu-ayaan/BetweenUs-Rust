@@ -45,14 +45,15 @@ Design docs: [docs/](docs/). Start with [ARCHITECTURE.md](docs/ARCHITECTURE.md).
 - [x] `bu-crypto`: vault, keyring, key wraps, message and file sealing, tests (#29)
 - [ ] `bu-client`: REST + gateway client, vault open on sign-in, local store, sync (#30)
   - [x] REST and gateway client, vault open, channel keys, in-memory state
-  - [ ] Attachments, local encrypted cache, device grants and recovery code
+  - [x] Attachments (in memory, 100 MiB cap in the app)
+  - [ ] Local encrypted cache, device grants and recovery code
 
 ## Phase 3 — UI (desktop + web, Dioxus) (#19)
 
 - [ ] App shell: rail, sidebar, chat, member list with design tokens (#31)
 - [ ] Auth screens, guild and channel flows, DMs, messages (#32)
 - [x] Pins, read receipts (seen by), username check, friend search in the UI (#32)
-- [ ] Attachments in the UI
+- [x] Attachments in the UI: encrypted upload, download, image preview (#32)
 - [x] Settings: profile, devices, appearance
 - [x] Admin panel screens (sign-in providers, domains, users)
 - [ ] Desktop build (keychain session, OAuth loopback)
