@@ -84,6 +84,20 @@ pub fn segment(text: &str) -> String {
         .collect()
 }
 
+/// `https`, or `http` that never leaves this machine.
+fn secure(base: &str) -> bool {
+    let Ok(url) = reqwest::Url::parse(base) else {
+        return false;
+    };
+    match url.scheme() {
+        "https" => true,
+        "http" => url.host_str().is_some_and(|host| {
+            matches!(host, "localhost" | "127.0.0.1" | "[::1]") || host.ends_with(".localhost")
+        }),
+        _ => false,
+    }
+}
+
 fn network(err: reqwest::Error) -> Error {
     Error::Network(err.to_string())
 }
@@ -174,6 +188,10 @@ impl Client {
         token: Option<&str>,
         body: Option<&Value>,
     ) -> Result<reqwest::Response> {
+        // Every sign-in comes through here first, so no token exists otherwise.
+        if !secure(&self.0.base) {
+            return Err(Error::Insecure);
+        }
         let mut request = self
             .0
             .http
@@ -457,7 +475,30 @@ impl Client {
 
 #[cfg(test)]
 mod tests {
-    use super::segment;
+    use super::{secure, segment};
+
+    #[test]
+    fn plain_http_stays_on_this_machine() {
+        for ok in [
+            "https://chat.example.com",
+            "http://localhost:8080",
+            "http://127.0.0.1:8090",
+            "http://[::1]:1",
+            "http://app.localhost",
+        ] {
+            assert!(secure(ok), "{ok}");
+        }
+        for bad in [
+            "http://chat.example.com",
+            "http://192.168.1.5:8080",
+            "http://localhost.example.com",
+            "http://127.0.0.1.nip.io",
+            "chat.example.com",
+            "ftp://localhost",
+        ] {
+            assert!(!secure(bad), "{bad}");
+        }
+    }
 
     #[test]
     fn segments_cannot_leave_their_place() {

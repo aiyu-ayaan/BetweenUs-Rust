@@ -241,6 +241,10 @@ decrypt it.
 - Decrypted history cache sealed with a per-device key from the keychain;
   without a keychain, history stays in memory. Sign-out destroys the key.
 
+`bu-client` sends nothing to a plain `http://` server unless it is on the same
+machine (`localhost`, `127.0.0.1`, `[::1]`, `*.localhost`): sign-in returns the
+master key.
+
 In the app, a file is sealed and opened in memory (limit 100 MiB). Only PNG,
 JPEG, GIF and WebP are previewed; every other type is saved as
 `application/octet-stream`, because a page opened from an in-memory address

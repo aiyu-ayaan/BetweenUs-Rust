@@ -354,7 +354,8 @@ pub async fn send_message_inner(
         let updated = sqlx::query(
             "UPDATE attachments
              SET message_id = $1
-             WHERE id = ANY($2) AND uploader_id = $3 AND complete AND message_id IS NULL",
+             WHERE id = ANY($2) AND uploader_id = $3 AND complete AND message_id IS NULL
+               AND purpose = 'attachment'",
         )
         .bind(msg_id)
         .bind(&attachments)

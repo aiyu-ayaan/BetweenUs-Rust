@@ -292,3 +292,42 @@ async fn deleting_an_account_clears_every_list_naming_it(pool: PgPool) {
     );
     assert_eq!(after["recipients"].as_array().unwrap().len(), 2);
 }
+
+#[sqlx::test(migrator = "bu_server::MIGRATOR")]
+async fn a_picture_blob_cannot_become_an_attachment(pool: PgPool) {
+    let app = TestApp::new(pool.clone()).await;
+    let (ada, ada_id) = app.user("ada").await;
+    let (_, bo_id) = app.user("bo").await;
+    let dm = app
+        .post("/api/dms", Some(&ada), json!({"recipients": [bo_id]}))
+        .await
+        .status(201);
+    let channel = dm["id"].as_str().unwrap();
+    sqlx::query("UPDATE channels SET key_epoch = 1 WHERE id = $1::uuid")
+        .bind(channel)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let blob = uuid::Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO attachments (id, uploader_id, purpose, size, complete)
+         VALUES ($1, $2::uuid, 'avatar', 1, true)",
+    )
+    .bind(blob)
+    .bind(&ada_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let envelope =
+        json!({"v": 1, "epoch": 1, "nonce": "A".repeat(32), "ct": "AAAAAAAAAAAAAAAAAAAAAA=="})
+            .to_string();
+    let refused = app
+        .post(
+            &format!("/api/channels/{channel}/messages"),
+            Some(&ada),
+            json!({"content": envelope, "attachments": [blob]}),
+        )
+        .await
+        .status(400);
+    assert_eq!(refused["code"], "invalid_blob");
+}

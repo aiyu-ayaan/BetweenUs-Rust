@@ -27,6 +27,10 @@ pub enum Error {
     Network(String),
     #[error("Your session ended. Sign in again.")]
     SignedOut,
+    /// Sign-in sends the key to the whole history, so it never travels in the
+    /// clear across a network.
+    #[error("This address is not encrypted. Use an https:// address.")]
+    Insecure,
     #[error("Encryption failed: {0}.")]
     Crypto(#[from] bu_crypto::Error),
     /// A vault exists and nothing at hand opens it. It is never reset
