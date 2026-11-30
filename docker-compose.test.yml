@@ -1,4 +1,4 @@
-# Postgres for `cargo test` (integration tests create one database per test).
+# Postgres and Redis for `cargo test` (integration tests create one database per test).
 name: betweenus-test
 
 services:
@@ -14,5 +14,17 @@ services:
       - /var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U betweenus"]
+      interval: 2s
+      retries: 20
+
+  redis:
+    image: redis:8-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    ports:
+      - "56379:6379"
+    tmpfs:
+      - /data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
       interval: 2s
       retries: 20

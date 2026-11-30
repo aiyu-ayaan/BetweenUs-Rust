@@ -61,9 +61,18 @@ impl Resp {
 
 impl TestApp {
     pub async fn new(pool: PgPool) -> Self {
+        let redis_url =
+            std::env::var("REDIS_URL").unwrap_or_else(|_| "redis://localhost:56379".into());
+        Self::with_redis(pool, redis_url, None).await
+    }
+
+    pub async fn with_redis(pool: PgPool, redis_url: String, redis_prefix: Option<String>) -> Self {
         let media = TempDir::new();
-        let cfg = Config::for_tests(String::new(), media.0.clone());
-        let state = AppState::new(pool, cfg);
+        let mut cfg = Config::for_tests(String::new(), redis_url, media.0.clone());
+        if let Some(prefix) = redis_prefix {
+            cfg.redis_prefix = prefix;
+        }
+        let state = AppState::new(pool, cfg).await.expect("init test AppState");
         Self {
             router: app(state.clone()),
             state,

@@ -76,25 +76,30 @@ async fn serve(mut socket: WebSocket, state: AppState) {
         .execute(&state.db)
         .await;
 
-    // Register live presence and announce if this is the user's first online socket.
-    if state.presence.connect(user.id).is_some() {
-        let visible = state.presence.visible(user.id);
-        state
-            .emit(
-                Audience::Related(user.id),
-                ServerEvent::PresenceUpdate(Presence {
-                    user_id: user.id,
-                    status: visible,
-                }),
-            )
-            .await;
+    // Register live presence and announce to peers if this is the user's first online socket
+    // (excluding this user so the connecting socket does not echo its own initial presence).
+    let session_id = Uuid::now_v7();
+    if state.presence.connect(user.id, session_id).await.is_some() {
+        let visible = state.presence.visible(user.id).await;
+        if let Ok(related) = crate::bus::related_users(&state.db, user.id).await {
+            let others: Vec<Uuid> = related.into_iter().filter(|&id| id != user.id).collect();
+            if !others.is_empty() {
+                state
+                    .emit(
+                        Audience::Users(others),
+                        ServerEvent::PresenceUpdate(Presence {
+                            user_id: user.id,
+                            status: visible,
+                        }),
+                    )
+                    .await;
+            }
+        }
     }
 
-    // Subscribe before loading the Ready snapshot so no events are missed in the gap,
-    // without echoing our own initial connect PresenceUpdate back to this socket.
+    // Subscribe before loading the Ready snapshot so no events are missed in the gap.
     let mut bus_rx = state.bus.subscribe();
 
-    let session_id = Uuid::now_v7();
     let ready_payload = match ready::build(&state, &user, device_id, session_id).await {
         Ok(r) => r,
         Err(err) => {
@@ -108,7 +113,7 @@ async fn serve(mut socket: WebSocket, state: AppState) {
             )
             .await;
             let _ = close_with(&mut socket, 1011, "internal error").await;
-            cleanup_disconnect(&state, user.id).await;
+            cleanup_disconnect(&state, user.id, session_id).await;
             return;
         }
     };
@@ -121,7 +126,7 @@ async fn serve(mut socket: WebSocket, state: AppState) {
     .await
     .is_err()
     {
-        cleanup_disconnect(&state, user.id).await;
+        cleanup_disconnect(&state, user.id, session_id).await;
         return;
     }
 
@@ -175,6 +180,7 @@ async fn serve(mut socket: WebSocket, state: AppState) {
                 match msg {
                     Message::Text(text) => {
                         idle_deadline = Instant::now() + IDLE_TIMEOUT;
+                        state.presence.refresh(user.id, session_id).await;
                         let frame: ClientFrame = match serde_json::from_str(&text) {
                             Ok(f) => f,
                             Err(err) => {
@@ -222,7 +228,7 @@ async fn serve(mut socket: WebSocket, state: AppState) {
         }
     }
 
-    cleanup_disconnect(&state, user.id).await;
+    cleanup_disconnect(&state, user.id, session_id).await;
     tracing::debug!(user = %user.id, device = %device_id, session = %session_id, "gateway disconnected");
 }
 
@@ -378,15 +384,16 @@ async fn handle_frame(
     }
 }
 
-async fn cleanup_disconnect(state: &AppState, user_id: Uuid) {
+async fn cleanup_disconnect(state: &AppState, user_id: Uuid, session_id: Uuid) {
     let prev_voice_channel = state
         .presence
         .voice_states(&[user_id])
+        .await
         .into_iter()
         .next()
         .and_then(|v| v.channel_id);
 
-    if let Some(PresenceStatus::Offline) = state.presence.disconnect(user_id) {
+    if let Some(PresenceStatus::Offline) = state.presence.disconnect(user_id, session_id).await {
         if let Some(channel_id) = prev_voice_channel {
             state
                 .emit(

@@ -66,7 +66,7 @@ pub async fn presence(
         ));
     }
 
-    state.presence.set_status(user_id, status);
+    state.presence.set_status(user_id, status).await;
 
     if status == PresenceStatus::Invisible {
         // Other users see Invisible as Offline; the user's own devices see Invisible.
@@ -512,6 +512,7 @@ pub async fn voice_state(
     let prev_channel = state
         .presence
         .voice_states(&[user_id])
+        .await
         .into_iter()
         .next()
         .and_then(|v| v.channel_id);
@@ -524,7 +525,7 @@ pub async fn voice_state(
         video,
         screen,
     };
-    state.presence.set_voice(next.clone());
+    state.presence.set_voice(next.clone()).await;
 
     if let Some(old_cid) = prev_channel
         && channel_id != Some(old_cid)

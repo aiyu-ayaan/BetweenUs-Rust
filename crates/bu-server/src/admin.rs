@@ -291,7 +291,7 @@ async fn stats(State(state): State<AppState>, _admin: AdminUser) -> ApiResult<Js
         blobs,
         blob_bytes,
         db_bytes,
-        online_users: state.presence.online_count() as i64,
+        online_users: state.presence.online_count().await as i64,
     }))
 }
 

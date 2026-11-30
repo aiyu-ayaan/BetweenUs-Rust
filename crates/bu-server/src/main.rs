@@ -28,7 +28,10 @@ async fn main() -> anyhow::Result<()> {
         .with_context(|| format!("bind {}", cfg.listen))?;
     tracing::info!(addr = %cfg.listen, "listening; Swagger UI at /api/docs");
 
-    let app = app(AppState::new(db, cfg));
+    let state = AppState::new(db, cfg)
+        .await
+        .context("initialize app state")?;
+    let app = app(state);
     axum::serve(
         listener,
         app.into_make_service_with_connect_info::<SocketAddr>(),

@@ -586,3 +586,93 @@ async fn call_signaling_relay_and_voice_state(pool: PgPool) {
     assert_eq!(vs_leave["d"]["user_id"], ada_uuid.to_string());
     assert!(vs_leave["d"]["channel_id"].is_null());
 }
+
+#[sqlx::test(migrator = "bu_server::MIGRATOR")]
+async fn redis_pubsub_and_presence_across_instances(pool: PgPool) {
+    let redis_url = std::env::var("REDIS_URL").unwrap_or_else(|_| "redis://localhost:56379".into());
+    let shared_prefix = format!("test:{}:", Uuid::now_v7());
+
+    let app_a =
+        TestApp::with_redis(pool.clone(), redis_url.clone(), Some(shared_prefix.clone())).await;
+    let app_b = TestApp::with_redis(pool.clone(), redis_url, Some(shared_prefix)).await;
+    let addr_a = app_a.serve().await;
+    let addr_b = app_b.serve().await;
+
+    let (ada_tok, ada_id) = app_a.user("ada").await;
+    let (bob_tok, bob_id) = app_b.user("bob").await;
+    let ada_uuid: Uuid = ada_id.parse().unwrap();
+    let bob_uuid: Uuid = bob_id.parse().unwrap();
+
+    let (_guild_id, voice_ch) =
+        create_guild_with_channel(&pool, ada_uuid, &[ada_uuid, bob_uuid], "voice", 1).await;
+
+    // Connect Ada to instance A, then Bob to instance B.
+    let (mut ws_ada, _) = identify(addr_a, &ada_tok).await;
+    let (mut ws_bob, ready_bob) = identify(addr_b, &bob_tok).await;
+
+    // Instance B's Ready snapshot sees Ada online via Redis presence.
+    let presences = ready_bob["d"]["presences"].as_array().unwrap();
+    assert!(
+        presences
+            .iter()
+            .any(|p| p["user_id"] == ada_id && p["status"] == "online"),
+        "expected ada online in bob's ready on instance B: {presences:?}"
+    );
+    assert_eq!(app_b.state.presence.online_count().await, 2);
+
+    // Presence change on instance A fans out to Bob on instance B over Redis pub/sub.
+    send_json(
+        &mut ws_ada,
+        json!({"op": "presence", "d": {"status": "dnd"}}),
+    )
+    .await;
+    let p_dnd = recv_event(&mut ws_bob, "presence_update").await;
+    assert_eq!(p_dnd["d"]["user_id"], ada_id);
+    assert_eq!(p_dnd["d"]["status"], "dnd");
+
+    // Invisible masking holds across instances.
+    send_json(
+        &mut ws_ada,
+        json!({"op": "presence", "d": {"status": "invisible"}}),
+    )
+    .await;
+    let p_inv = recv_event(&mut ws_bob, "presence_update").await;
+    assert_eq!(p_inv["d"]["user_id"], ada_id);
+    assert_eq!(p_inv["d"]["status"], "offline");
+
+    // Voice state set on instance A fans out to instance B and is visible in Redis.
+    send_json(
+        &mut ws_ada,
+        json!({
+            "op": "voice_state",
+            "d": {
+                "channel_id": voice_ch,
+                "mute": true,
+                "deaf": false,
+                "video": false,
+                "screen": false
+            }
+        }),
+    )
+    .await;
+    let vs = recv_event(&mut ws_bob, "voice_state_update").await;
+    assert_eq!(vs["d"]["user_id"], ada_id);
+    assert_eq!(vs["d"]["channel_id"], voice_ch.to_string());
+    assert_eq!(vs["d"]["mute"], true);
+    assert_eq!(
+        app_b.state.presence.voice_states(&[ada_uuid]).await.len(),
+        1
+    );
+
+    // Disconnecting Ada on instance A cleans up voice & presence in Redis and notifies instance B.
+    let _ = ws_ada.close(None).await;
+    let vs_leave = recv_event(&mut ws_bob, "voice_state_update").await;
+    assert_eq!(vs_leave["d"]["user_id"], ada_id);
+    assert!(vs_leave["d"]["channel_id"].is_null());
+
+    let p_off = recv_event(&mut ws_bob, "presence_update").await;
+    assert_eq!(p_off["d"]["user_id"], ada_id);
+    assert_eq!(p_off["d"]["status"], "offline");
+
+    assert_eq!(app_b.state.presence.online_count().await, 1);
+}

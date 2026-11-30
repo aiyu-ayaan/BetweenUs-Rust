@@ -84,17 +84,19 @@ pub async fn build(
     let read_states = load_read_states(state, user.id).await?;
 
     let related = related_users(&state.db, user.id).await?;
-    let presences = related
-        .iter()
-        .filter_map(|&uid| {
-            let status = state.presence.visible(uid);
+    let presences = state
+        .presence
+        .visible_many(&related)
+        .await
+        .into_iter()
+        .filter_map(|(uid, status)| {
             (status != PresenceStatus::Offline).then_some(Presence {
                 user_id: uid,
                 status,
             })
         })
         .collect();
-    let voice_states = state.presence.voice_states(&related);
+    let voice_states = state.presence.voice_states(&related).await;
 
     Ok(Ready {
         session_id,

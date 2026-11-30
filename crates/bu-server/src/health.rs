@@ -17,12 +17,20 @@ async fn healthz() -> &'static str {
     "ok"
 }
 
-/// Readiness: the database answers.
+/// Readiness: the database and Redis answer.
 #[utoipa::path(get, path = "/readyz", tag = "health",
     responses((status = 200, body = String), (status = 503, body = String)))]
 async fn readyz(State(state): State<AppState>) -> (StatusCode, &'static str) {
-    match sqlx::query("SELECT 1").execute(&state.db).await {
-        Ok(_) => (StatusCode::OK, "ok"),
-        Err(_) => (StatusCode::SERVICE_UNAVAILABLE, "database unavailable"),
+    if sqlx::query("SELECT 1").execute(&state.db).await.is_err() {
+        return (StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
     }
+    let mut conn = state.redis.clone();
+    if redis::cmd("PING")
+        .query_async::<String>(&mut conn)
+        .await
+        .is_err()
+    {
+        return (StatusCode::SERVICE_UNAVAILABLE, "redis unavailable");
+    }
+    (StatusCode::OK, "ok")
 }

@@ -77,6 +77,8 @@ pub struct Config {
     pub escrow_key: [u8; 32],
     pub database_url: String,
     pub database_max_connections: u32,
+    pub redis_url: String,
+    pub redis_prefix: String,
     pub storage: Storage,
 }
 
@@ -117,6 +119,19 @@ fn secret(key: &str) -> Result<String> {
     Ok(value)
 }
 
+fn inject_redis_password(raw_url: String, password: Option<&str>) -> Result<String> {
+    let Some(pw) = password.filter(|p| !p.is_empty()) else {
+        return Ok(raw_url);
+    };
+    let mut parsed = url::Url::parse(&raw_url).context("REDIS_URL is not a valid URL")?;
+    if parsed.password().is_none() {
+        parsed
+            .set_password(Some(pw))
+            .map_err(|()| anyhow::anyhow!("REDIS_URL cannot carry a password"))?;
+    }
+    Ok(parsed.into())
+}
+
 impl Config {
     pub fn from_env() -> Result<Self> {
         let services = match var("BU_SERVICES").as_deref() {
@@ -149,6 +164,11 @@ impl Config {
             other => bail!("BU_STORAGE must be local or s3, got {other:?}"),
         };
 
+        let redis_url = inject_redis_password(
+            var("REDIS_URL").context("REDIS_URL is required")?,
+            var("REDIS_PASSWORD").as_deref(),
+        )?;
+
         Ok(Self {
             listen: var("BU_LISTEN").unwrap_or_else(|| "0.0.0.0:8080".into()),
             public_url: var("BU_PUBLIC_URL")
@@ -165,12 +185,14 @@ impl Config {
             escrow_key: derive_key(&secret("BU_ESCROW_KEY")?),
             database_url: var("DATABASE_URL").context("DATABASE_URL is required")?,
             database_max_connections: parse_or("DATABASE_MAX_CONNECTIONS", 10)?,
+            redis_url,
+            redis_prefix: String::new(),
             storage,
         })
     }
 
-    /// Config for tests: every service, local storage in the given dir.
-    pub fn for_tests(database_url: String, media_dir: PathBuf) -> Self {
+    /// Config for tests: every service, local storage in the given dir, isolated Redis prefix.
+    pub fn for_tests(database_url: String, redis_url: String, media_dir: PathBuf) -> Self {
         Self {
             listen: "127.0.0.1:0".into(),
             public_url: "http://localhost:8080".into(),
@@ -184,6 +206,8 @@ impl Config {
             escrow_key: derive_key("test-escrow-key-test-escrow-key-00"),
             database_url,
             database_max_connections: 5,
+            redis_url,
+            redis_prefix: format!("test:{}:", uuid::Uuid::now_v7()),
             storage: Storage::Local { dir: media_dir },
         }
     }
