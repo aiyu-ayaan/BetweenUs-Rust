@@ -5,8 +5,7 @@
 - Voice, camera, screen share (1080p, 30 or 60 fps) and watch-together between
   peers, with no SFU.
 - Low CPU: hardware encode and decode wherever the platform offers it.
-- DTLS-SRTP on every path, including the optional relay (the relay cannot
-  decrypt). Signaling goes through the server (SECURITY.md §4).
+- End-to-end encrypted on every path, including the optional relay.
 
 ## 2. Connection setup
 
@@ -14,8 +13,9 @@
    offer). The server routes it to the callee's devices.
 2. Callee answers with an `answer` payload. Trickle ICE candidates follow as
    `ice` payloads.
-3. The DTLS fingerprint travels in the SDP through the server. The server is
-   trusted (SECURITY.md); a later UI can compare safety words to detect a MITM.
+3. Each SDP carries `fp_mac = HMAC-SHA256(channel key, DTLS fingerprint)`. The
+   far peer checks it; a mismatch aborts the call, so the server cannot swap in
+   its own fingerprint (ENCRYPTION.md §10).
 4. ICE picks the best candidate pair. Media flows directly.
 
 Candidate sources, in preference order:
@@ -63,7 +63,7 @@ Cloudflare Tunnel limits:
   (`media` accepts 8 MiB chunks).
 - Idle WebSockets are closed after ~100 s: the gateway heartbeats every 30 s.
 - Cloudflare terminates TLS and sees request metadata (paths, sizes, IPs).
-  It can read request bodies; call media never passes through it.
+  Bodies are E2EE ciphertext, so content stays private.
 
 Edge VM budget: coturn ~20 MB. Add a 2 GB swapfile anyway. Bandwidth matters more than RAM: a 1080p screen share runs
 4–8 Mbps, and a relayed call forwards it both ways (Oracle free tier includes

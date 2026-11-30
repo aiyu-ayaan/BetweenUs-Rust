@@ -10,7 +10,7 @@ contract; `CLAUDE.md` holds the fixed product decisions.
 
 ## 1. Read before you build
 
-1. `CLAUDE.md` (fixed decisions: Discord-style server-readable content, P2P media, Docker-only, one binary).
+1. `CLAUDE.md` (fixed decisions: E2E ciphertext only with the account vault, P2P media, Docker-only, one binary).
 2. The doc in `development/docs/` that owns the area:
 
 | Area | Doc |
@@ -18,7 +18,7 @@ contract; `CLAUDE.md` holds the fixed product decisions.
 | Crates, services, tables, decisions | `ARCHITECTURE.md` |
 | REST endpoints, gateway frames, event bus | `PROTOCOL.md` |
 | Auth providers, sessions, admin auth settings | `AUTH.md` |
-| Security model, threat model, recovery | `SECURITY.md` |
+| Account vault, key wraps, escrow, threat model | `ENCRYPTION.md` |
 | Calls, ICE, relay, screen share | `P2P_MEDIA.md` |
 | Docker, storage paths, tunnel, edge VM | `DEPLOYMENT.md` |
 | UI framework, layout, tokens | `UI.md` |

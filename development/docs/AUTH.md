@@ -57,7 +57,16 @@ client                      bu-server                         GitHub/Google
   first sign-in, a user with the same **verified** email is linked; otherwise a
   new user is created with a username derived from the provider login.
 
-## 5. Sessions
+## 5. Encrypted history on every sign-in
+
+Every provider reaches the same history: after sign-in the client opens the
+account vault, normally through the server-held escrow key
+([ENCRYPTION.md](ENCRYPTION.md) §5). A password sign-in also seals a password
+factor; OAuth-only accounts rely on escrow, a recovery code or a device grant.
+Forgot password and admin reset keep history: escrow opens the vault and the
+client re-seals the password factor with the new password.
+
+## 6. Sessions
 
 - Access JWT (15 min) with `sub` (user) and `did` (device). Every request loads
   the user, so disable and delete take effect at once.

@@ -17,7 +17,7 @@ disk or directory; containers always see the same internal path.
 
 | `.env` key | Default host path | Container path | Contents |
 |---|---|---|---|
-| `BU_MEDIA_PATH` | `./data/media` | `/data/media` | attachment blobs |
+| `BU_MEDIA_PATH` | `./data/media` | `/data/media` | encrypted attachment blobs |
 | `BU_POSTGRES_PATH` | `./data/postgres` | `/var/lib/postgresql/data` | database files |
 | `BU_LOG_PATH` | `./data/logs` | `/data/logs` | server logs |
 | `BU_BACKUP_PATH` | `./data/backups` | `/backups` | `pg_dump` output |
@@ -35,7 +35,7 @@ Set `BU_STORAGE=s3` and the `S3_*` keys. Works with AWS S3, MinIO, Cloudflare
 R2, Backblaze B2 and Wasabi. `BU_MEDIA_PATH` is then unused for blobs (only
 temporary upload chunks, if any). With `S3_PRESIGNED_DOWNLOADS=true`, clients
 fetch files straight from the bucket, so downloads skip the home connection and
-the tunnel. Keep the bucket private: blobs are readable by whoever holds it.
+the tunnel. The bucket can stay private; blobs are client-encrypted anyway.
 
 The server container runs as UID 10001. Create its directories first:
 
@@ -75,5 +75,6 @@ coturn uses host networking so the UDP port range works. Open 3478/udp+tcp and
 docker compose exec postgres pg_dump -U betweenus betweenus | gzip > "$BU_BACKUP_PATH/db-$(date +%F).sql.gz"
 ```
 
-Copy `BU_MEDIA_PATH` with any file backup tool. Backups hold readable messages
-and files: encrypt them before they leave the host (SECURITY.md).
+Media blobs are already encrypted; copy `BU_MEDIA_PATH` with any file backup tool.
+Keep `.env` (it holds `BU_ESCROW_KEY`) out of the database backup: the two
+together open every account vault (ENCRYPTION.md §1).

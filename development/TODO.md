@@ -9,7 +9,7 @@ Design docs: [docs/](docs/). Start with [ARCHITECTURE.md](docs/ARCHITECTURE.md).
 ## Phase 0 — Design (done)
 
 - [x] Architecture, services, data model ([ARCHITECTURE.md](docs/ARCHITECTURE.md))
-- [x] Security model ([SECURITY.md](docs/SECURITY.md)); E2E dropped for the Discord model on 2026-11-30
+- [x] Encryption design ([ENCRYPTION.md](docs/ENCRYPTION.md)); account vault with escrow since 2026-11-30
 - [x] P2P media and NAT traversal plan ([P2P_MEDIA.md](docs/P2P_MEDIA.md))
 - [x] Server API and gateway frames ([PROTOCOL.md](docs/PROTOCOL.md))
 - [x] Docker deployment, storage paths, tunnel, edge relay ([DEPLOYMENT.md](docs/DEPLOYMENT.md))
@@ -22,15 +22,16 @@ Design docs: [docs/](docs/). Start with [ARCHITECTURE.md](docs/ARCHITECTURE.md).
 - [ ] Postgres schema and migrations (#4)
 - [ ] auth: register, login, refresh rotation, logout, devices (#5)
 - [ ] auth: admin-configured GitHub / Google OAuth, email domain allowlist (#25)
+- [ ] e2ee: account vault, escrow, factors, grants, channel key directory (#6)
 - [ ] users: profile, password change, account delete, relationships (#26)
 - [ ] api: guilds, channels, members, invites, DMs, group DMs (#7)
-- [ ] api: messages (store, history pages, edit, delete, reactions, pins) (#8)
+- [ ] api: messages (ciphertext store, history pages, edit, delete, reactions, pins) (#8)
 - [ ] api: read receipts, seen by / seen at (#28)
 - [ ] gateway: WebSocket JSON frames, identify, heartbeat, fan-out, presence, typing, send and ack (#9)
 - [ ] gateway: call signaling relay (#10)
 - [ ] event bus: in-process, Valkey pub/sub for multi-node (#11)
 - [ ] media: chunked upload, Range download; `BU_STORAGE=local` or `s3` (#12)
-- [ ] search: users, channels, message full-text (#13)
+- [ ] search: user and channel directory (pg_trgm) (#13)
 - [ ] OpenAPI spec and Swagger UI at `/api/docs` (#27)
 - [ ] TURN credentials endpoint and edge coturn stack (#14)
 - [ ] Rate limiting, request size limits, structured logs to `BU_LOG_DIR` (#15)
@@ -38,11 +39,11 @@ Design docs: [docs/](docs/). Start with [ARCHITECTURE.md](docs/ARCHITECTURE.md).
 - [ ] Backup and restore script (`pg_dump` to `BU_BACKUP_PATH`) (#17)
 - [ ] admin: users, password reset (forced change), disable, promote, settings, stats, audit (#22)
 - [ ] admin: SMTP settings (encrypted with `BU_SECRETS_KEY`), test email; forgot password, verification, new-device alerts (#23)
-- [x] ~~auth: key directory and key backup~~ (#6, dropped with E2E)
 
-## Phase 2 — Client core (#18)
+## Phase 2 — Client core and crypto (#18)
 
-- [ ] `bu-client`: REST + gateway client, local store, sync
+- [ ] `bu-crypto`: vault, keyring, key wraps, message and file sealing, tests
+- [ ] `bu-client`: REST + gateway client, vault open on sign-in, local store, sync
 
 ## Phase 3 — UI (desktop + web, Dioxus) (#19)
 
@@ -53,7 +54,7 @@ Design docs: [docs/](docs/). Start with [ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Phase 4 — P2P media (#20)
 
-- [ ] Signaling over `signal` gateway frames; safety-word fingerprint check
+- [ ] Signaling over `signal` gateway frames, `fp_mac` fingerprint check
 - [ ] Web media engine (browser WebRTC)
 - [ ] Spike: encoded video to webview via WebCodecs on WebKitGTK, WebView2, WKWebView (UI.md §2, #24)
 - [ ] Native media engine (str0m, PipeWire/WGC/SCK capture, hardware encode)
@@ -63,7 +64,7 @@ Design docs: [docs/](docs/). Start with [ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Phase 5 — Android (Kotlin, future) (#21)
 
-- [ ] UniFFI bindings for `bu-client`
+- [ ] UniFFI bindings for `bu-client` and `bu-crypto`
 - [ ] Compose UI
 
 ## Open questions

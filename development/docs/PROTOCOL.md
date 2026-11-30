@@ -1,8 +1,10 @@
 # Server protocol
 
-Design of the `bu-server` API. The server stores message content (Discord
-model, see [SECURITY.md](SECURITY.md)). Live updates go over the WebSocket
-gateway; REST is for history, setup and anything that needs a response body.
+Design of the `bu-server` API. Message bodies and files are end-to-end
+encrypted; the server stores ciphertext and validates shape, size and
+membership only ([ENCRYPTION.md](ENCRYPTION.md)). Live updates go over the
+WebSocket gateway; REST is for history, setup and anything that needs a
+response body.
 
 Interactive docs: Swagger UI at `/api/docs`, spec at `/api/openapi.json`
 (generated from code with `utoipa`; gateway frames appear as schemas).
@@ -32,7 +34,7 @@ Details in [AUTH.md](AUTH.md).
 | POST | `/api/auth/login` | username or email, password, device name → tokens |
 | POST | `/api/auth/refresh` | refresh token → new pair |
 | POST | `/api/auth/logout` | revoke current device session |
-| POST | `/api/auth/set-password` | forced after admin reset: new password → fresh tokens |
+| POST | `/api/auth/set-password` | forced after admin reset: new password → fresh tokens (client then re-seals the vault password factor) |
 | POST | `/api/auth/forgot` | email → reset link (needs SMTP; always 204) |
 | POST | `/api/auth/reset` | reset token + new password |
 | GET | `/api/auth/oauth/{provider}/start` | `?redirect_uri=` → 302 to GitHub / Google |
@@ -56,8 +58,8 @@ Token response: `{access_token, refresh_token, expires_in, user, must_change_pas
 | POST | `/api/users/@me/relationships` | `{username}` → send friend request |
 | PUT | `/api/users/@me/relationships/{user}` | `{type: "friend"}` send or accept, `{type: "block"}` block |
 | DELETE | `/api/users/@me/relationships/{user}` | unfriend, cancel, decline or unblock |
-| GET | `/api/devices` | list own devices (sessions) |
-| DELETE | `/api/devices/{id}` | sign out a device remotely |
+| GET | `/api/devices` | list own devices (sessions, public key, vault grant state) |
+| DELETE | `/api/devices/{id}` | revoke a device: end its sessions, stop vault grants |
 
 ### api
 
@@ -79,17 +81,38 @@ Token response: `{access_token, refresh_token, expires_in, user, must_change_pas
 | POST | `/api/dms` | open DM (one user, reuses existing) or group DM (2–9 users, name) |
 | PUT/DELETE | `/api/channels/{id}/recipients/{user}` | add to / remove from group DM (owner, or self to leave) |
 
+### e2ee
+
+Key directory and account vault ([ENCRYPTION.md](ENCRYPTION.md) §5–§8). The
+server never sees a channel key; it sees the master key only through escrow.
+
+| Method | Path | Purpose |
+|---|---|---|
+| POST | `/api/e2ee/devices` | register this device's X25519 public key |
+| GET | `/api/e2ee/vault` | own vault: generation, public key, sealed keyring, factor kinds (`404 no_vault` only when none exists) |
+| POST | `/api/e2ee/vault` | create: public key, sealed keyring, escrow master key, factors (`409` if one stands) |
+| GET/PUT | `/api/e2ee/vault/escrow` | server-held master key for this account / hand it over (must open the keyring) |
+| POST | `/api/e2ee/vault/reset` | drop a vault nobody can open (refused while escrow opens it) |
+| POST | `/api/e2ee/vault/rotate` | append keyring generation `n + 1` |
+| PUT/DELETE | `/api/e2ee/vault/factors/{kind}` | seal / remove a door: `password`, `passphrase`, `recovery_code`, `device` (last portable door kept unless escrowed) |
+| GET/POST | `/api/e2ee/vault/grants` | pending device requests / ask another device to grant this one |
+| GET | `/api/e2ee/recipients?channel_id=` | member accounts and their current identity public keys |
+| GET | `/api/e2ee/keys/{channel}` | wraps for this account, current epoch, `missing_recipients`, `gaps` |
+| POST | `/api/e2ee/keys` | publish wraps `{channel_id, epoch, wraps: [{user_id, generation, ciphertext}]}` |
+
 ### messages
 
-Message: `{id, channel_id, author, content, attachments, reply_to, reactions,
-pinned, edited_at, created_at, nonce}`. `content` up to 4000 chars;
-`attachments` are blob ids from `media` with name, size, content type.
+Message: `{id, channel_id, author, kind, content, attachments, reply_to,
+reactions, pinned, edited_at, created_at, nonce}`. `content` is the ciphertext
+envelope `{"v","epoch","nonce","ct"}` (≤ 32 000 chars); file names and keys
+live inside it. `attachments` lists blob ids only, for access checks.
+Reactions (emoji), pins and read receipts are visible metadata.
 
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/api/channels/{id}/messages` | history page |
-| POST | `/api/channels/{id}/messages` | send `{content, attachments, reply_to, nonce}` (also over the gateway) |
-| PATCH | `/api/channels/{id}/messages/{mid}` | edit content (author) |
+| POST | `/api/channels/{id}/messages` | send `{content, attachments, reply_to, nonce}` (also over the gateway); refused if `content.epoch` is not the current epoch |
+| PATCH | `/api/channels/{id}/messages/{mid}` | edit: new envelope (author) |
 | DELETE | `/api/channels/{id}/messages/{mid}` | delete (author, or guild owner) |
 | PUT/DELETE | `/api/channels/{id}/messages/{mid}/reactions/{emoji}` | add / remove own reaction |
 | GET | `/api/channels/{id}/pins` | pinned messages |
@@ -119,7 +142,7 @@ crate, so handlers do not care which one runs:
 | `local` | `BU_MEDIA_DIR/<first 2 hex>/<blob id>` (host path `BU_MEDIA_PATH`) | multipart upload into the local store | server streams with `Range` |
 | `s3` | `s3://$S3_BUCKET/<first 2 hex>/<blob id>` | each chunk becomes an S3 multipart part (min part 5 MiB, chunk 8 MiB fits) | server streams, or `302` to a signed URL when `S3_PRESIGNED_DOWNLOADS=true` |
 
-Blobs are readable by whoever holds the bucket: keep it private. Migration
+Blobs are client-encrypted, so a bucket leak reveals only sizes. Migration
 between backends: `bu-server storage migrate --from local --to s3` (phase 2 tool).
 
 ### search
@@ -128,7 +151,8 @@ between backends: `bu-server storage migrate --from local --to s3` (phase 2 tool
 |---|---|---|
 | GET | `/api/search/users?q=` | username / display name (pg_trgm) |
 | GET | `/api/search/guilds/{id}/channels?q=` | channel names in a guild |
-| GET | `/api/search/messages?q=&channel_id=&guild_id=` | full-text message search in channels the user can read |
+
+Message content search runs on the client over decrypted local data.
 
 ### admin
 
@@ -139,7 +163,7 @@ becomes admin; admins can promote others. All routes need `is_admin`.
 |---|---|---|
 | GET/PUT | `/api/admin/auth` | sign-in providers (password, GitHub, Google), allowed email domains, registration mode ([AUTH.md](AUTH.md)) |
 | GET | `/api/admin/users?q=` | list and search users, device count, last seen |
-| POST | `/api/admin/users/{id}/reset-password` | set temporary password; next login forces *Set new password*; history is kept |
+| POST | `/api/admin/users/{id}/reset-password` | set temporary password; next login forces *Set new password*; the escrow keeps history readable |
 | POST | `/api/admin/users/{id}/disable` / `enable` | block or restore login, drop live sessions |
 | DELETE | `/api/admin/users/{id}` | delete account |
 | PUT | `/api/admin/users/{id}/admin` | grant or revoke admin |
@@ -151,6 +175,7 @@ becomes admin; admins can promote others. All routes need `is_admin`.
 
 Secrets set in the panel (OAuth client secrets, SMTP password) are stored in
 `server_settings`, encrypted with XChaCha20-Poly1305 under `BU_SECRETS_KEY`.
+Escrowed vault keys use the separate `BU_ESCROW_KEY`.
 Settings in the database override `.env` defaults.
 
 Email uses (when SMTP is configured): password reset link (single-use token,
@@ -183,9 +208,9 @@ Client → server (`op`):
 | `heartbeat` | `seq` (last `s` seen) |
 | `typing` | `channel_id` |
 | `presence` | `status`: online / idle / dnd / invisible |
-| `send_message` | `channel_id`, `content`, `attachments`, `reply_to`, `nonce` |
+| `send_message` | `channel_id`, `content` (envelope), `attachments`, `reply_to`, `nonce` |
 | `ack` | `channel_id`, `message_id` (mark read) |
-| `signal` | `to_user`, `to_device` (optional), `call_id`, `payload` (SDP / ICE / hangup JSON) |
+| `signal` | `to_user`, `to_device` (optional), `channel_id`, `call_id`, `payload` (SDP with `fp_mac`, ICE, hangup) |
 | `voice_state` | `channel_id` or null, `mute`, `deaf`, `video`, `screen` |
 
 Server → client (`t`):
@@ -197,6 +222,8 @@ Server → client (`t`):
 | `message_create` / `message_update` / `message_delete` | message, or `{id, channel_id}` |
 | `reaction_add` / `reaction_remove` | `{channel_id, message_id, user_id, emoji}` |
 | `pins_update` | `{channel_id}` |
+| `channel_keys_update` | `{channel_id, epoch}`: new wraps published; refetch `/api/e2ee/keys` |
+| `vault_grant_request` | `{device_id, label}`: another of your devices asks to be granted |
 | `read_state_update` | `{channel_id, user_id, message_id, seen_at}` |
 | `typing_start` | `{channel_id, user_id, at}` (clients expire after 10 s) |
 | `presence_update` | `{user_id, status}` |
