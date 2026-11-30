@@ -1,8 +1,12 @@
 [workspace]
 resolver = "3"
-members = ["crates/bu-proto", "crates/bu-server"]
+members = ["crates/bu-crypto", "crates/bu-proto", "crates/bu-server"]
 
 [workspace.package]
 edition = "2024"
 license = "AGPL-3.0-only"
 publish = false
+
+# Argon2id at 64 MiB is unusably slow without optimisation, also in tests.
+[profile.dev.package.argon2]
+opt-level = 3

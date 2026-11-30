@@ -1,0 +1,42 @@
+//! Client crypto: account vault, key wraps, message and file sealing
+//! (development/docs/ENCRYPTION.md). No I/O.
+
+mod seal;
+
+pub use seal::{b64, open, seal, unb64};
+
+use zeroize::Zeroizing;
+
+/// A 32-byte symmetric key, wiped on drop. Its `Debug` prints the bytes: never log one.
+pub type Key = Zeroizing<[u8; 32]>;
+
+/// Failures. No variant carries key material or plaintext.
+#[derive(Debug, PartialEq, Eq, thiserror::Error)]
+pub enum Error {
+    #[error("cannot open: wrong key or tampered data")]
+    Open,
+    #[error("malformed {0}")]
+    Malformed(&'static str),
+    #[error("unsupported key derivation parameters")]
+    Kdf,
+    #[error("weak public key")]
+    WeakKey,
+    #[error("message too large")]
+    TooLarge,
+}
+
+pub type Result<T> = std::result::Result<T, Error>;
+
+/// Bytes from the operating system (or browser) random source.
+///
+/// # Panics
+/// If no random source is available: no safe way to continue exists.
+pub fn random<const N: usize>() -> [u8; N] {
+    let mut buf = [0u8; N];
+    getrandom::fill(&mut buf).expect("system random source");
+    buf
+}
+
+pub fn new_key() -> Key {
+    Zeroizing::new(random())
+}

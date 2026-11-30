@@ -17,6 +17,10 @@ loses history when the only device holding a key disappears.
 | Cloudflare (tunnel) | see request metadata | read message bodies (ciphertext) |
 | Edge relay (coturn) | see IPs and traffic volume of relayed calls | read relayed media |
 | Compromised client | read what that account can read | read other accounts' channels |
+| Malicious server, or anyone who can **write** to the DB | plant a channel key it knows, or swap identity public keys, and so read later messages and attack later calls | open wraps made honestly to the real keys without `BU_ESCROW_KEY`; move a wrap or message to another channel or epoch |
+
+Key wraps and device grants **do not prove who sealed them**. Preventing planted
+keys needs signatures and user-verified identity keys; neither is built.
 
 Consequence, stated plainly: **a DB or backup leak alone reveals no content;
 whoever holds `BU_ESCROW_KEY` plus the DB can read history.** Keep
@@ -38,6 +42,23 @@ keeps history" (owner decision).
 keep a wrap from ever being usable as a grant, even under the same key pair.
 
 All of it compiles to WASM, so web and desktop share one implementation.
+`bu-crypto` does no I/O. `bu-server` uses its `seal` / `open`, so the sealed
+format is defined once.
+
+### Formats
+
+Base64 is standard, padded. "Sealed" means `nonce (24) || ciphertext+tag`.
+Integers in authenticated data (AAD) are 4-byte big-endian; ids are the 16 raw
+UUID bytes.
+
+| Item | Format |
+|---|---|
+| Keyring | sealed under the master key, no AAD (the server test-opens it). Plaintext `{"v":1,"generations":[{"gen":1,"private_key":"<base64>"}]}` |
+| Portable factor | `{"kdf":"argon2id","m":65536,"t":3,"p":1,"salt","nonce","ct"}`; `ct` seals the master key |
+| Device grant | `{"device_id","ephemeral_key","nonce","ct"}`; `ct` seals the master key |
+| Channel key wrap | `ephemeral public key (32) \|\| sealed channel key`; AAD `channel_id \|\| epoch \|\| recipient user id` |
+| Message | envelope in §7; AAD `channel_id \|\| epoch` |
+| ECDH to key | `HKDF-SHA256(salt = ephemeral pub \|\| recipient pub, ikm = shared secret, info)`; an all-zero shared secret is refused |
 
 ## 3. Pieces
 
@@ -60,9 +81,12 @@ Each channel has a random symmetric key per **epoch**. It is wrapped once per
 member **account**, to that account's identity public key:
 
 ```
-ECDH(sealer account priv, recipient account pub) -> HKDF-SHA256 (info: channel-key-wrap)
-  -> XChaCha20-Poly1305(nonce, channel key) -> channel_keys.ciphertext
+ECDH(fresh ephemeral priv, recipient account pub) -> HKDF-SHA256 (info: channel-key-wrap)
+  -> XChaCha20-Poly1305(nonce, channel key, AAD) -> channel_keys.ciphertext
 ```
+
+The ephemeral key means a wrap still opens after its sealer rotates their
+identity or deletes their account.
 
 Every device of an account opens the same row through the vault, so a brand
 new device reads full history at once. A device key is **not** what channel
@@ -70,7 +94,7 @@ keys are addressed to.
 
 The keyring is a ring: rotating the identity (after losing a device) appends a
 generation and keeps every earlier private half, so old wraps still open.
-Clients unwrap against every generation, newest first.
+Clients unwrap with the generation named on the wrap row.
 
 ## 5. The account vault
 
@@ -78,7 +102,7 @@ Clients unwrap against every generation, newest first.
 master key       32 random bytes
 keyring          XChaCha20-Poly1305(master key, keyring JSON)        -> account_vaults.keyring_ct
 portable factor  Argon2id(secret, salt) -> key; seal(key, master key) -> vault_factors (password | passphrase | recovery_code)
-device grant     ECDH(account priv, device pub) -> HKDF (info: vault-grant) -> seal(master key) -> vault_factors (device)
+device grant     ECDH(ephemeral priv, device pub) -> HKDF (info: vault-grant) -> seal(master key) -> vault_factors (device)
 escrow           server seals master key with a key derived from BU_ESCROW_KEY -> vault_factors (escrow)
 recovery code    26 chars of Crockford base32 (130 bits), shown once in Settings, never stored by the app
 ```
@@ -151,9 +175,11 @@ cap: 32 000 chars; at most 10 files per message.
 Visible metadata, accepted: author, channel, time, sizes, reply link, reactions
 (emoji), pins, read receipts.
 
-Files: the client encrypts each file with a random key in 8 MiB chunks
-(XChaCha20-Poly1305 STREAM), uploads the ciphertext to `media`, and puts the
-key in the message body.
+Files: the client encrypts each file with a random key (XChaCha20-Poly1305
+STREAM, random 19-byte nonce prefix carried as the attachment's `nonce`). A
+plaintext chunk is 8 MiB − 16 bytes, so each sealed chunk is exactly one 8 MiB
+upload chunk (the last may be shorter). The ciphertext goes to `media`; the key
+goes in the message body.
 
 ## 8. What the server enforces
 
@@ -183,9 +209,10 @@ so new wraps use a key it never had.
 ## 10. Calls
 
 Signaling (SDP, ICE, hangup) travels in `signal` gateway frames. Each SDP
-carries `fp_mac = HMAC-SHA256(channel key, DTLS fingerprint)` for the DM or
-voice channel. The far peer checks it before media flows, so the server cannot
-swap in its own fingerprint. Media is DTLS-SRTP peer to peer; the relay cannot
+carries `fp_mac = HMAC-SHA256(call key, DTLS fingerprint)`, where the call key
+is `HKDF-SHA256(channel key, info: call-fingerprint)` for the DM or voice
+channel. The far peer checks it before media flows, so the server cannot swap in
+its own fingerprint unless it planted the channel key (§1). Media is DTLS-SRTP peer to peer; the relay cannot
 decrypt it.
 
 ## 11. Client storage

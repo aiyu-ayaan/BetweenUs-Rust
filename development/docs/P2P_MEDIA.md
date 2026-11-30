@@ -13,9 +13,10 @@
    offer). The server routes it to the callee's devices.
 2. Callee answers with an `answer` payload. Trickle ICE candidates follow as
    `ice` payloads.
-3. Each SDP carries `fp_mac = HMAC-SHA256(channel key, DTLS fingerprint)`. The
-   far peer checks it; a mismatch aborts the call, so the server cannot swap in
-   its own fingerprint (ENCRYPTION.md §10).
+3. Each SDP carries `fp_mac`, an HMAC of the DTLS fingerprint under a call key
+   derived from the channel key. The far peer checks it; a mismatch aborts the
+   call, so the server cannot swap in its own fingerprint unless it planted the
+   channel key (ENCRYPTION.md §1, §10).
 4. ICE picks the best candidate pair. Media flows directly.
 
 Candidate sources, in preference order:
