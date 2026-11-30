@@ -5,7 +5,7 @@ layout (servers, channels, DMs, voice rooms). Calls, video, screen share and
 watch-together run peer to peer. Rust everywhere: server, client core, and the
 Dioxus UI for desktop + web. Android (Kotlin) is future scope.
 
-Status: **Phase 0 (design) done. Phase 1 (server) in progress.**
+Status: **Phase 0 (design) done. Phases 1 (server), 2 (client) and 3 (UI) in progress.**
 
 ## Where things are
 
@@ -68,6 +68,8 @@ docker compose -f docker-compose.test.yml up -d
 DATABASE_URL=postgres://betweenus:betweenus@localhost:55432/betweenus cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 ```
+
+Web UI: `cd crates/bu-app && dx serve --web --port 8081` (server on :8080; UI.md §7).
 
 Swagger UI: `http://localhost:8080/api/docs`.
 

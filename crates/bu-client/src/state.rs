@@ -153,7 +153,8 @@ impl State {
 
     /// Retries every message of a channel that has no body yet.
     pub fn reopen(&mut self, channel_id: Uuid, open: impl Fn(&Message) -> Option<MessageBody>) {
-        for item in self.messages.entry(channel_id).or_default() {
+        // An unloaded channel must stay unloaded, not become an empty one.
+        for item in self.messages.get_mut(&channel_id).into_iter().flatten() {
             if item.body.is_none() {
                 item.body = open(&item.message);
             }

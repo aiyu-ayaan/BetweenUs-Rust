@@ -49,10 +49,12 @@ Design docs: [docs/](docs/). Start with [ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Phase 3 — UI (desktop + web, Dioxus) (#19)
 
-- [ ] App shell: rail, sidebar, chat, member list with design tokens
-- [ ] Auth screens, guild and channel flows, DMs, messages, attachments
-- [ ] Settings: profile, devices, appearance
-- [ ] Admin panel screens (sign-in providers, domains, users)
+- [ ] App shell: rail, sidebar, chat, member list with design tokens (#31)
+- [ ] Auth screens, guild and channel flows, DMs, messages (#32)
+- [ ] Attachments, pins, read receipts in the UI
+- [x] Settings: profile, devices, appearance
+- [x] Admin panel screens (sign-in providers, domains, users)
+- [ ] Desktop build (keychain session, OAuth loopback)
 
 ## Phase 4 — P2P media (#20)
 

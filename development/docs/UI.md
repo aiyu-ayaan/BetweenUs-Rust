@@ -7,6 +7,13 @@ client: a server rail, a channel sidebar, a chat pane and a member list. Between
 uses its own name, logo, colours and icons. No Discord assets, trademarks or
 artwork are copied.
 
+The mark is the BetweenUs one (a lowercase b whose bowl is a speech bubble),
+from the earlier BetweenUs project (`design/brand/` there). `Logo` in
+`crates/bu-app/src/ui/mod.rs` draws its three paths in `currentColor`; the
+favicon and app icon SVGs are in `crates/bu-app/assets/`. The one animated
+moment is the launch splash: bubble pops, stem rises, tail flicks, then three
+typing dots play in the bowl.
+
 ## 2. Framework choice
 
 Requirements: one Rust UI codebase for desktop and web; a dense chat UI with rich
@@ -114,14 +121,16 @@ Dark theme first; a light theme reuses the same token names.
 | `--bg-active` | `#383a41` | selected row |
 | `--text` | `#ececf1` | primary text |
 | `--text-muted` | `#a3a6af` | secondary text (about 6:1 on `--bg-chat`) |
-| `--accent` | `#d6336c` | brand rose: primary buttons, unread pill, focus ring |
-| `--accent-hover` | `#c2255c` | |
+| `--brand` / `--accent` | `#7c5cff` | brand violet (the logo): focus ring, selected borders |
+| `--accent-strong` | `#6a44f5` | filled buttons; white text on `--accent` is only 4.3:1 |
+| `--accent-hover` | `#5a35e0` | |
+| `--accent-text` | `#b3a1ff` | links on dark surfaces |
 | `--online` | `#2fb36b` | presence (always paired with a shape or label) |
 | `--idle` | `#e5a50a` | |
-| `--danger` | `#e5484d` | destructive, hang up |
+| `--danger` | `#c9353c` | destructive, hang up (`--danger-text` `#ff8b8f` for text) |
 | `--radius-s/m/l` | 4 / 8 / 16 px | |
 | spacing | 4 px grid: 4, 8, 12, 16, 24, 32 | |
-| font | Inter, then `system-ui` | 15 px messages, 13 px meta, 12 px category labels |
+| font | Inter if installed, then `system-ui` (no font CDN) | 15 px messages, 13 px meta, 12 px category labels |
 | motion | 120 ms hover, 200 ms panels, `cubic-bezier(.2,.8,.2,1)`; none under `prefers-reduced-motion` | |
 
 Tokens live in `crates/bu-app/assets/main.css`. Components never use raw hex.
@@ -154,3 +163,20 @@ Tokens live in `crates/bu-app/assets/main.css`. Components never use raw hex.
 | Friends: requests, block | 1 |
 | Optional recovery code in Settings (shown once); placeholder for undecryptable messages | 1 |
 | Admin panel: sign-in providers, email domains, users, password reset, registration mode, SMTP, stats, audit | 1 |
+
+## 7. Running and building
+
+```bash
+./run.sh                                      # server on :8080
+cd crates/bu-app && dx serve --web --port 8081
+```
+
+`Dioxus.toml` proxies `/api` (REST and the gateway) to `localhost:8080`. The
+sign-in screen can point at any other server. `dx` must match the `dioxus`
+version (`cargo install dioxus-cli --version 0.7.10 --locked`; it needs the
+system OpenSSL headers).
+
+`web` is the default feature. The desktop build (`--no-default-features
+--features desktop`) needs the WebKitGTK and `libxdo` development packages on
+Linux and has not been built yet.
+

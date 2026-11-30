@@ -1,0 +1,9 @@
+[application]
+name = "bu-app"
+
+[web.app]
+title = "BetweenUs"
+
+# `dx serve` hands the API and the WebSocket gateway to a local bu-server.
+[[web.proxy]]
+backend = "http://localhost:8080/api/"
