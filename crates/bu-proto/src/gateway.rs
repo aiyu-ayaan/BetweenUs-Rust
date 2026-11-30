@@ -207,6 +207,10 @@ pub enum ServerEvent {
     RelationshipAdd(Box<Relationship>),
     RelationshipRemove(UserRef),
     UserUpdate(PublicUser),
+    /// Your own account changed (profile, password, admin rights).
+    AccountUpdate(Box<CurrentUser>),
+    /// A device of yours signed in or was signed out: reload the list.
+    DevicesUpdate,
     ChannelKeysUpdate(ChannelKeysUpdate),
     VaultGrantRequest(VaultGrantRequestEvent),
     Signal(SignalEvent),

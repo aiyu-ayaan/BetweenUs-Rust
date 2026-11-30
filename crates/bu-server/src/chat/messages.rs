@@ -282,6 +282,27 @@ pub async fn send_message_inner(
         ));
     }
 
+    if channel.parsed_kind()? == ChannelKind::Dm {
+        let blocked: bool = sqlx::query_scalar(
+            "SELECT EXISTS (
+                 SELECT 1 FROM channel_recipients c
+                 JOIN relationships r ON r.kind = 'blocked'
+                  AND ((r.user_id = $2 AND r.target_id = c.user_id)
+                    OR (r.user_id = c.user_id AND r.target_id = $2))
+                 WHERE c.channel_id = $1)",
+        )
+        .bind(channel_id)
+        .bind(user.id)
+        .fetch_one(&state.db)
+        .await?;
+        if blocked {
+            return Err(ApiError::forbidden(
+                "blocked",
+                "you cannot send messages to this account",
+            ));
+        }
+    }
+
     let env = validate_envelope(&req.content)?;
     if env.epoch != channel.key_epoch {
         return Err(ApiError::conflict(

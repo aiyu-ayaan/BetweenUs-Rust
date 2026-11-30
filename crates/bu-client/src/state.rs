@@ -43,6 +43,8 @@ pub struct State {
     pub members: HashMap<Uuid, Vec<Member>>,
     /// Loaded on demand, per channel, oldest first.
     pub messages: HashMap<Uuid, Vec<ChatMessage>>,
+    /// Counts device sign-ins and sign-outs, so an open list knows to reload.
+    pub devices_revision: u64,
     typing: HashMap<Uuid, HashMap<Uuid, DateTime<Utc>>>,
 }
 
@@ -400,6 +402,8 @@ impl State {
                 self.relationships.retain(|r| r.user.id != gone.user_id);
             }
             ServerEvent::UserUpdate(user) => self.update_user(&user),
+            ServerEvent::AccountUpdate(user) => self.me = Some(*user),
+            ServerEvent::DevicesUpdate => self.devices_revision += 1,
             ServerEvent::ChannelKeysUpdate(update) => {
                 if let Some(channel) = self.channel_mut(update.channel_id) {
                     channel.key_epoch = update.epoch.max(channel.key_epoch);

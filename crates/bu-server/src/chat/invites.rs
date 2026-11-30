@@ -246,6 +246,15 @@ async fn accept_invite(
             .await;
     }
 
+    if !already_member {
+        let members: Vec<Uuid> =
+            sqlx::query_scalar("SELECT user_id FROM members WHERE guild_id = $1")
+                .bind(guild.id)
+                .fetch_all(&state.db)
+                .await?;
+        state.introduce(&members).await;
+    }
+
     Ok(Json(guild))
 }
 

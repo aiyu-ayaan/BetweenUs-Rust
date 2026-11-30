@@ -13,6 +13,8 @@ pub mod error;
 pub mod gateway;
 pub mod health;
 pub mod media;
+pub mod relationships;
+pub mod search;
 pub mod state;
 pub mod users;
 
@@ -55,6 +57,7 @@ pub static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("./migrations");
         (name = "messages", description = "History, send, edit, reactions, pins, read receipts"),
         (name = "media", description = "Chunked encrypted uploads"),
         (name = "gateway", description = "WebSocket"),
+        (name = "search", description = "User directory"),
         (name = "admin", description = "Server admin panel"),
     )
 )]
@@ -82,7 +85,13 @@ pub fn app(state: AppState) -> Router {
     let cfg = &state.cfg;
     let mut api = OpenApiRouter::with_openapi(ApiDoc::openapi()).merge(health::router());
     if cfg.runs(Service::Auth) {
-        api = api.merge(auth::router()).merge(users::router());
+        api = api
+            .merge(auth::router())
+            .merge(users::router())
+            .merge(relationships::router());
+    }
+    if cfg.runs(Service::Search) {
+        api = api.merge(search::router());
     }
     if cfg.runs(Service::E2ee) {
         api = api.merge(e2ee::router());

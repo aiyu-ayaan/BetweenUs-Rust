@@ -9,6 +9,8 @@
 mod ops;
 mod ready;
 
+pub(crate) use ready::{load_relationship, load_relationships};
+
 use std::time::Duration;
 
 use axum::extract::State;

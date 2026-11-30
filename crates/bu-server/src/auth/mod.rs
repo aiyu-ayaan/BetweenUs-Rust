@@ -7,12 +7,12 @@ pub mod settings;
 pub mod tokens;
 
 use axum::Json;
-use axum::extract::State;
+use axum::extract::{Query, State};
 use axum::http::StatusCode;
 use bu_proto::ErrorBody;
 use bu_proto::auth::{
     AuthProviders, LoginRequest, RefreshRequest, RegisterRequest, RegistrationMode,
-    SetPasswordRequest, TokenResponse,
+    SetPasswordRequest, TokenResponse, UsernameAvailability, UsernameProblem, UsernameQuery,
 };
 use sqlx::{Postgres, Transaction};
 use utoipa_axum::router::OpenApiRouter;
@@ -29,6 +29,7 @@ pub use extract::{AdminUser, AuthAny, AuthUser};
 pub fn router() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(providers))
+        .routes(routes!(username_available))
         .routes(routes!(register))
         .routes(routes!(login))
         .routes(routes!(refresh))
@@ -39,8 +40,9 @@ pub fn router() -> OpenApiRouter<AppState> {
 
 // ---------- validation ----------
 
+/// Trims and lower-cases: usernames are unique and lower case.
 pub fn valid_username(name: &str) -> ApiResult<String> {
-    let name = text("username", name, 2, 32)?;
+    let name = text("username", name, 2, 32)?.to_ascii_lowercase();
     if !name
         .chars()
         .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'))
@@ -172,6 +174,34 @@ pub async fn redeem_invite(
     responses((status = 200, body = AuthProviders)))]
 async fn providers(State(state): State<AppState>) -> ApiResult<Json<AuthProviders>> {
     Ok(Json(settings::load(&state).await?.public()))
+}
+
+/// Whether a username can be taken, for the sign-up and rename forms.
+#[utoipa::path(get, path = "/api/auth/username-available", tag = "auth",
+    params(UsernameQuery),
+    responses((status = 200, body = UsernameAvailability)))]
+async fn username_available(
+    State(state): State<AppState>,
+    Query(query): Query<UsernameQuery>,
+) -> ApiResult<Json<UsernameAvailability>> {
+    let typed = query.username.trim().to_ascii_lowercase();
+    let Ok(username) = valid_username(&typed) else {
+        return Ok(Json(UsernameAvailability {
+            username: typed,
+            available: false,
+            reason: Some(UsernameProblem::Invalid),
+        }));
+    };
+    let taken: bool =
+        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM users WHERE lower(username) = $1)")
+            .bind(&username)
+            .fetch_one(&state.db)
+            .await?;
+    Ok(Json(UsernameAvailability {
+        username,
+        available: !taken,
+        reason: taken.then_some(UsernameProblem::Taken),
+    }))
 }
 
 /// Create an account with username + password. The first account becomes server admin.

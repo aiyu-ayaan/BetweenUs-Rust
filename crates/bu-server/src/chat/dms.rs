@@ -143,6 +143,7 @@ async fn create_dm(
                 ServerEvent::ChannelCreate(Box::new(channel.clone())),
             )
             .await;
+        state.introduce(&[me, other]).await;
         return Ok((StatusCode::CREATED, Json(channel)));
     }
 
@@ -184,6 +185,8 @@ async fn create_dm(
             ServerEvent::ChannelCreate(Box::new(channel.clone())),
         )
         .await;
+    let everyone: Vec<Uuid> = channel.recipients.iter().map(|u| u.id).collect();
+    state.introduce(&everyone).await;
     Ok((StatusCode::CREATED, Json(channel)))
 }
 
@@ -277,6 +280,10 @@ async fn add_recipient(
                 ServerEvent::ChannelUpdate(Box::new(channel.clone())),
             )
             .await;
+    }
+    if !already {
+        let everyone: Vec<Uuid> = channel.recipients.iter().map(|u| u.id).collect();
+        state.introduce(&everyone).await;
     }
     Ok(Json(channel))
 }

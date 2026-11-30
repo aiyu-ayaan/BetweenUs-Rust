@@ -1,6 +1,7 @@
 //! Access JWTs, refresh token rotation, devices.
 
 use bu_proto::auth::TokenResponse;
+use bu_proto::gateway::ServerEvent;
 use chrono::{Duration, Utc};
 use jsonwebtoken::{Algorithm, DecodingKey, EncodingKey, Header, Validation};
 use serde::{Deserialize, Serialize};
@@ -108,7 +109,11 @@ pub async fn sign_in(
         .bind(user.id)
         .execute(&state.db)
         .await?;
-    issue(state, user, device).await
+    let response = issue(state, user, device).await?;
+    state
+        .emit(Audience::User(user.id), ServerEvent::DevicesUpdate)
+        .await;
+    Ok(response)
 }
 
 #[derive(sqlx::FromRow)]
@@ -196,6 +201,9 @@ pub async fn revoke_device(state: &AppState, user: Uuid, device: Uuid) -> ApiRes
             Audience::Device { user, device },
             Payload::Disconnect,
         )
+        .await;
+    state
+        .emit(Audience::User(user), ServerEvent::DevicesUpdate)
         .await;
     Ok(())
 }

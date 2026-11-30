@@ -1,6 +1,6 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
+use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 /// Profile visible to other users.
@@ -150,4 +150,11 @@ pub struct Device {
     pub last_seen_at: DateTime<Utc>,
     /// The device making the request.
     pub current: bool,
+}
+
+/// `GET /api/search/users`.
+#[derive(Debug, Clone, Serialize, Deserialize, IntoParams)]
+pub struct UserSearch {
+    /// Part of a username or display name, 2-32 characters.
+    pub q: String,
 }

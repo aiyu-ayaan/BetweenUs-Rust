@@ -2,7 +2,7 @@ use std::ops::Deref;
 use std::sync::Arc;
 
 use anyhow::Context;
-use bu_proto::gateway::{PresenceStatus, ServerEvent, VoiceState};
+use bu_proto::gateway::{Presence as PresenceEvent, PresenceStatus, ServerEvent, VoiceState};
 use chrono::Utc;
 use redis::AsyncCommands;
 use sqlx::PgPool;
@@ -62,6 +62,22 @@ impl AppState {
     /// Publish a gateway event; see [`Bus::publish`].
     pub async fn emit(&self, audience: Audience, event: ServerEvent) {
         self.bus.event(&self.db, audience, event).await;
+    }
+
+    /// Shows accounts that can now see each other who is online, without
+    /// waiting for their next status change.
+    pub async fn introduce(&self, users: &[Uuid]) {
+        for (user_id, status) in self.presence.visible_many(users).await {
+            if status == PresenceStatus::Offline {
+                continue;
+            }
+            let others: Vec<Uuid> = users.iter().copied().filter(|u| *u != user_id).collect();
+            self.emit(
+                Audience::Users(others),
+                ServerEvent::PresenceUpdate(PresenceEvent { user_id, status }),
+            )
+            .await;
+        }
     }
 }
 

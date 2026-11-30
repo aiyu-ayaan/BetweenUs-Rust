@@ -231,14 +231,7 @@ async fn delete_user(
     Path(id): Path<Uuid>,
 ) -> ApiResult<StatusCode> {
     target(&state, admin.id(), id).await?;
-    state
-        .bus
-        .publish(&state.db, Audience::User(id), Payload::Disconnect)
-        .await;
-    sqlx::query("DELETE FROM users WHERE id = $1")
-        .bind(id)
-        .execute(&state.db)
-        .await?;
+    crate::users::delete_account(&state, id).await?;
     audit(&state.db, admin.id(), "user.delete", Some(id), json!({})).await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -259,6 +252,7 @@ async fn set_admin(
         .bind(req.is_admin)
         .execute(&state.db)
         .await?;
+    crate::users::announce_account(&state, id).await?;
     audit(
         &state.db,
         admin.id(),

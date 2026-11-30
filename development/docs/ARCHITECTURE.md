@@ -111,7 +111,7 @@ Core tables (see `crates/bu-server/migrations/`):
 
 | Table | Purpose |
 |---|---|
-| `users` | id, username, display name, optional email, Argon2id password hash (null for OAuth-only), profile, `is_admin`, `disabled`, `must_change_password` |
+| `users` | id, username (lower case, unique), display name, optional email, Argon2id password hash (null for OAuth-only), profile, `is_admin`, `disabled`, `must_change_password` |
 | `oauth_identities` | (provider, subject) → user, provider email |
 | `oauth_states`, `one_time_codes` | short-lived OAuth state + PKCE verifier; one-time OAuth login codes and password reset tokens (SHA-256) |
 | `devices` | one per install: name, X25519 public key, revoked at, last seen |

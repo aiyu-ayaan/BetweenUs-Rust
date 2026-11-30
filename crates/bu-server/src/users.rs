@@ -4,7 +4,7 @@ use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use bu_proto::ErrorBody;
-use bu_proto::gateway::ServerEvent;
+use bu_proto::gateway::{GuildRef, MemberRemove, ServerEvent, UserRef};
 use bu_proto::users::{
     ChangePassword, CurrentUser, DeleteAccount, Device, RelationshipKind, UpdateProfile,
     UserProfile,
@@ -131,6 +131,12 @@ async fn update_me(
     state
         .emit(Audience::Related(u.id), ServerEvent::UserUpdate(u.public()))
         .await;
+    state
+        .emit(
+            Audience::User(u.id),
+            ServerEvent::AccountUpdate(Box::new(u.current())),
+        )
+        .await;
     Ok(Json(u.current()))
 }
 
@@ -160,6 +166,7 @@ async fn change_password(
         .execute(&state.db)
         .await?;
     revoke_other_devices(&state, auth.id(), Some(auth.device_id)).await?;
+    announce_account(&state, auth.id()).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -188,19 +195,59 @@ async fn delete_me(
             "transfer or delete the servers you own first",
         ));
     }
-    let related = crate::bus::related_users(&state.db, auth.id()).await?;
-    sqlx::query("DELETE FROM users WHERE id = $1")
-        .bind(auth.id())
-        .execute(&state.db)
-        .await?;
-    state
-        .bus
-        .publish(&state.db, Audience::User(auth.id()), Payload::Disconnect)
-        .await;
-    let gone = ServerEvent::RelationshipRemove(bu_proto::gateway::UserRef { user_id: auth.id() });
-    state.emit(Audience::Users(related), gone).await;
+    delete_account(&state, auth.id()).await?;
     tracing::info!(user = %auth.id(), "account deleted");
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Tells every device of an account that the account itself changed.
+pub(crate) async fn announce_account(state: &AppState, id: Uuid) -> ApiResult<()> {
+    if let Some(user) = user_by_id(&state.db, id).await? {
+        state
+            .emit(
+                Audience::User(id),
+                ServerEvent::AccountUpdate(Box::new(user.current())),
+            )
+            .await;
+    }
+    Ok(())
+}
+
+/// Deletes an account and everything that cascades from it, and tells everyone
+/// who could see it.
+pub(crate) async fn delete_account(state: &AppState, id: Uuid) -> ApiResult<()> {
+    let related = crate::bus::related_users(&state.db, id).await?;
+    // Read before the cascade removes the rows that name the audiences.
+    let memberships: Vec<(Uuid, bool, Vec<Uuid>)> = sqlx::query_as(
+        "SELECT g.id, g.owner_id = $1,
+                ARRAY(SELECT user_id FROM members WHERE guild_id = g.id AND user_id <> $1)
+         FROM guilds g JOIN members m ON m.guild_id = g.id AND m.user_id = $1",
+    )
+    .bind(id)
+    .fetch_all(&state.db)
+    .await?;
+    state
+        .bus
+        .publish(&state.db, Audience::User(id), Payload::Disconnect)
+        .await;
+    sqlx::query("DELETE FROM users WHERE id = $1")
+        .bind(id)
+        .execute(&state.db)
+        .await?;
+    for (guild_id, owned, members) in memberships {
+        let event = if owned {
+            ServerEvent::GuildDelete(GuildRef { id: guild_id })
+        } else {
+            ServerEvent::MemberRemove(MemberRemove {
+                guild_id,
+                user_id: id,
+            })
+        };
+        state.emit(Audience::Users(members), event).await;
+    }
+    let gone = ServerEvent::RelationshipRemove(UserRef { user_id: id });
+    state.emit(Audience::Users(related), gone).await;
+    Ok(())
 }
 
 /// Another user's public profile, your relationship with them, mutual servers.

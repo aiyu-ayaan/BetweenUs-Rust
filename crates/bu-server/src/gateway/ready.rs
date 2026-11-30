@@ -211,18 +211,39 @@ async fn load_private_channels(state: &AppState, user_id: Uuid) -> sqlx::Result<
         .collect())
 }
 
-async fn load_relationships(state: &AppState, user_id: Uuid) -> sqlx::Result<Vec<Relationship>> {
+pub(crate) async fn load_relationships(
+    state: &AppState,
+    user_id: Uuid,
+) -> sqlx::Result<Vec<Relationship>> {
+    relationship_rows(&state.db, user_id, None).await
+}
+
+/// What `owner` sees of `other`, if anything.
+pub(crate) async fn load_relationship(
+    db: &sqlx::PgPool,
+    owner: Uuid,
+    other: Uuid,
+) -> sqlx::Result<Option<Relationship>> {
+    Ok(relationship_rows(db, owner, Some(other)).await?.pop())
+}
+
+async fn relationship_rows(
+    db: &sqlx::PgPool,
+    owner: Uuid,
+    only: Option<Uuid>,
+) -> sqlx::Result<Vec<Relationship>> {
     let rows: Vec<RelationshipRow> = sqlx::query_as(concat!(
         "SELECT ",
         crate::user_cols_u!(),
         ", r.kind, r.created_at AS since
          FROM relationships r
          JOIN users u ON u.id = r.target_id
-         WHERE r.user_id = $1
+         WHERE r.user_id = $1 AND ($2::uuid IS NULL OR r.target_id = $2)
          ORDER BY r.created_at DESC"
     ))
-    .bind(user_id)
-    .fetch_all(&state.db)
+    .bind(owner)
+    .bind(only)
+    .fetch_all(db)
     .await?;
 
     Ok(rows

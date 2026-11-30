@@ -279,6 +279,7 @@ async fn free_username(state: &AppState, login: &str) -> ApiResult<String> {
         .chars()
         .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'))
         .take(24)
+        .map(|c| c.to_ascii_lowercase())
         .collect();
     if base.len() < 2 {
         base = "user".into();

@@ -30,6 +30,7 @@ Details in [AUTH.md](AUTH.md).
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/api/auth/providers` | enabled sign-in methods and registration mode (public) |
+| GET | `/api/auth/username-available?username=` | `{username, available, reason: taken \| invalid}` (public) |
 | POST | `/api/auth/register` | username, password, optional email, display name, invite, device name → tokens |
 | POST | `/api/auth/login` | username or email, password, device name → tokens |
 | POST | `/api/auth/refresh` | refresh token → new pair |
@@ -60,6 +61,14 @@ Token response: `{access_token, refresh_token, expires_in, device_id, user, must
 | DELETE | `/api/users/@me/relationships/{user}` | unfriend, cancel, decline or unblock |
 | GET | `/api/devices` | list own devices (sessions, public key, vault grant state) |
 | DELETE | `/api/devices/{id}` | revoke a device: end its sessions, stop vault grants |
+
+Usernames are 2-32 characters of `a-z 0-9 _ . -`, stored lower case and
+unique; every write path lower-cases what was typed.
+
+Relationships are one row per direction, so each account sees only its own
+side. A request to an account that blocked you answers `404`, the same as an
+unknown name. Blocking removes the friendship, hides the blocker from search,
+and refuses new messages in their DM (`403 blocked`).
 
 ### api
 
@@ -149,7 +158,7 @@ between backends: `bu-server storage migrate --from local --to s3` (phase 2 tool
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/api/search/users?q=` | username / display name (pg_trgm) |
+| GET | `/api/search/users?q=` | up to 10 public profiles whose username or display name contains `q` (2-32 chars); blocked accounts hidden |
 | GET | `/api/search/guilds/{id}/channels?q=` | channel names in a guild |
 
 Message content search runs on the client over decrypted local data.
@@ -233,12 +242,21 @@ Server → client (`t`):
 | `member_add` / `member_update` / `member_remove` | `{guild_id, member}` |
 | `relationship_add` / `relationship_remove` | relationship |
 | `user_update` | public profile of a user you share a guild, DM or friendship with |
+| `account_update` | your own account (profile, password state, admin rights), to all your devices |
+| `devices_update` | a device of yours signed in or out: reload `/api/devices` |
 | `signal` | `from_user`, `from_device`, `call_id`, `payload` |
 | `error` | `{code, message, nonce}` for a failed op |
 | `resync` | client fell behind; refetch over REST |
 
 `send_message` answers with the same `message_create` every member gets; the
 sender matches it by `nonce`.
+
+One socket carries every live event: messages, reactions, pins, read state,
+typing, presence, guilds, channels, members, friends, account, devices, keys
+and call signaling. When accounts first become visible to each other (friend
+accepted, guild joined, DM opened) the server also sends their
+`presence_update`. Presence and `user_update` go to friends and to accounts
+sharing a guild or DM, not to pending requests.
 
 Delivery: events for offline devices are not queued. On reconnect the client
 gets `ready` and fetches history pages after its last known message id.

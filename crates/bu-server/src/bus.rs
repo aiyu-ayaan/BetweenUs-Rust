@@ -229,7 +229,7 @@ pub async fn related_users(db: &PgPool, user: Uuid) -> sqlx::Result<Vec<Uuid>> {
          SELECT r2.user_id FROM channel_recipients r1
            JOIN channel_recipients r2 ON r2.channel_id = r1.channel_id WHERE r1.user_id = $1
          UNION
-         SELECT target_id FROM relationships WHERE user_id = $1 AND kind <> 'blocked'
+         SELECT target_id FROM relationships WHERE user_id = $1 AND kind = 'friend'
          UNION
          SELECT $1",
     )

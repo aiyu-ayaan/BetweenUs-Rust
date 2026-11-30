@@ -116,3 +116,25 @@ pub struct OAuthExchangeRequest {
     pub code: String,
     pub device_name: Option<String>,
 }
+
+/// `GET /api/auth/username-available`.
+#[derive(Debug, Clone, Serialize, Deserialize, IntoParams)]
+pub struct UsernameQuery {
+    pub username: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum UsernameProblem {
+    Taken,
+    /// Not 2-32 characters of `a-z 0-9 _ . -`.
+    Invalid,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct UsernameAvailability {
+    /// What would be stored: trimmed and lower case.
+    pub username: String,
+    pub available: bool,
+    pub reason: Option<UsernameProblem>,
+}

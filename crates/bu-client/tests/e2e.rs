@@ -7,7 +7,10 @@ use std::time::Duration;
 
 use bu_client::proto::auth::RegisterRequest;
 use bu_client::proto::chat::{Channel, CreateGuild, CreateInvite, Guild, HistoryQuery, Invite};
-use bu_client::proto::gateway::ClientFrame;
+use bu_client::proto::gateway::{ClientFrame, PresenceStatus};
+use bu_client::proto::users::{
+    CurrentUser, PutRelationship, RelationshipAction, RelationshipKind, UpdateProfile,
+};
 use bu_client::{Client, Error, Method, SessionStore, State, gateway};
 use bu_server::{AppState, Config, app};
 use futures::StreamExt;
@@ -85,6 +88,9 @@ async fn two_accounts_talk_end_to_end(pool: PgPool) {
     bo.act(Method::POST, &format!("/api/invites/{}", invite.code), None)
         .await
         .unwrap();
+
+    // Friend requests, presence and profile changes all arrive on one socket.
+    live_social(&base, &ada, &bo).await;
 
     // Nobody has shared the key with bo yet.
     assert!(matches!(
@@ -171,4 +177,77 @@ async fn two_accounts_talk_end_to_end(pool: PgPool) {
         .await
         .unwrap();
     assert_eq!(history[0].body.as_ref().unwrap().text, "before bo joined");
+}
+
+/// bo watches its gateway while ada acts over REST: nothing is reloaded.
+async fn live_social(base: &str, ada: &Client, bo: &Client) {
+    let url = gateway::url(base);
+    let (outbox, mut frames) = unbounded::<ClientFrame>();
+    let (events, mut received) = unbounded();
+    let listen = gateway::run(&url, bo.access_token().unwrap(), &mut frames, |event| {
+        let _ = events.unbounded_send(event);
+    });
+    let (listen_ada, mut ada_frames) = unbounded::<ClientFrame>();
+    let drive = async {
+        let mut state = State::default();
+        state.apply(received.next().await.unwrap(), |_| None);
+        let ada_id = ada.me().await.unwrap().id;
+        let bo_id = state.my_id().unwrap();
+
+        let ada_online = gateway::run(&url, ada.access_token().unwrap(), &mut ada_frames, |_| {});
+        let act = async {
+            ada.put(
+                &format!("/api/users/@me/relationships/{bo_id}"),
+                &PutRelationship {
+                    kind: RelationshipAction::Friend,
+                },
+            )
+            .await
+            .unwrap();
+            while !state
+                .relationships
+                .iter()
+                .any(|r| r.user.id == ada_id && r.kind == RelationshipKind::PendingIn)
+            {
+                state.apply(received.next().await.unwrap(), |_| None);
+            }
+            bo.put(
+                &format!("/api/users/@me/relationships/{ada_id}"),
+                &PutRelationship {
+                    kind: RelationshipAction::Friend,
+                },
+            )
+            .await
+            .unwrap();
+            // Friendship arrives, and so does who is online.
+            while !(state.status(ada_id) == PresenceStatus::Online
+                && state.relationships[0].kind == RelationshipKind::Friend)
+            {
+                state.apply(received.next().await.unwrap(), |_| None);
+            }
+            let _: CurrentUser = bo
+                .patch(
+                    "/api/users/@me",
+                    &UpdateProfile {
+                        custom_status: Some(Some("watching".into())),
+                        ..UpdateProfile::default()
+                    },
+                )
+                .await
+                .unwrap();
+            while state.me.as_ref().unwrap().custom_status.as_deref() != Some("watching") {
+                state.apply(received.next().await.unwrap(), |_| None);
+            }
+            drop(listen_ada);
+        };
+        let (online, ()) = futures::join!(ada_online, act);
+        online.unwrap();
+        drop(outbox);
+    };
+    let (listened, ()) = tokio::time::timeout(Duration::from_secs(30), async {
+        futures::join!(listen, drive)
+    })
+    .await
+    .expect("social events arrived in time");
+    listened.unwrap();
 }
