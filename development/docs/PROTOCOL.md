@@ -67,8 +67,17 @@ expose even the client-derived key.
 | POST | `/api/media/uploads/{id}/complete` | finalise → blob id |
 | GET | `/api/media/{blob}` | download (supports `Range`) |
 
-Blobs live under `BU_MEDIA_DIR/<first 2 hex>/<blob id>`, i.e. inside the host
-path set by `BU_MEDIA_PATH`.
+Storage backend is chosen by `BU_STORAGE` and hidden behind the `object_store`
+crate, so handlers do not care which one runs:
+
+| `BU_STORAGE` | Where blobs go | Upload | Download |
+|---|---|---|---|
+| `local` | `BU_MEDIA_DIR/<first 2 hex>/<blob id>` (host path `BU_MEDIA_PATH`) | chunks appended to a temp file, renamed on complete | server streams with `Range` |
+| `s3` | `s3://$S3_BUCKET/<first 2 hex>/<blob id>` | each chunk becomes an S3 multipart part (min part 5 MiB, chunk 8 MiB fits) | server streams, or `302` to a signed URL when `S3_PRESIGNED_DOWNLOADS=true` |
+
+Blobs are already client-encrypted, so a public or third-party bucket learns
+nothing but sizes. Migration between backends: `bu-server storage migrate
+--from local --to s3` copies every blob and keeps ids (phase 2 tool).
 
 ### search
 

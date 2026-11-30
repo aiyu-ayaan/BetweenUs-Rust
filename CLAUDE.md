@@ -17,7 +17,7 @@ Status: **Phase 0 (design) done. Phase 1 (server) next.** No code yet.
 | `development/docs/ENCRYPTION.md` | Olm/Megolm, devices, key backup, threat model |
 | `development/docs/P2P_MEDIA.md` | ICE, no SFU, opt-in relay, screen share, watch-together |
 | `development/docs/DEPLOYMENT.md` | Docker stacks, storage paths, Cloudflare Tunnel, edge VM |
-| `development/docs/UI.md` | layout, design tokens, feature map |
+| `development/docs/UI.md` | UI framework research and choice, layout, design tokens, feature map |
 | `.env.example` | every config key |
 | `docker-compose.yml` | home stack: server, postgres, cloudflared (profile `tunnel`) |
 | `deploy/edge/docker-compose.yml` | edge VM: coturn (STUN + fallback relay) |
@@ -34,6 +34,10 @@ Planned crates (ARCHITECTURE §2): `bu-proto`, `bu-crypto`, `bu-client`,
   as ciphertext so every device syncs history.
 - One binary runs all services; `BU_SERVICES` selects a subset to split later.
 - Postgres is the only required store. Valkey only when the gateway is multi-node.
+- Media storage: `BU_STORAGE=local` (host path) or `s3` (any S3-compatible), via `object_store`.
+- UI: Dioxus 0.7 (DOM on web, webview on desktop, app logic native on desktop).
+  Desktop video uses the native media engine; encoded frames decode in the
+  webview with WebCodecs (spike pending). Reasoning: `development/docs/UI.md` §2.
 - **Docker-only deployment.** Every persistent path is a host path in `.env`
   (`BU_MEDIA_PATH`, `BU_POSTGRES_PATH`, `BU_LOG_PATH`, `BU_BACKUP_PATH`),
   mounted at a fixed container path.

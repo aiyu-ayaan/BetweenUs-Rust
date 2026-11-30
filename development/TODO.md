@@ -27,7 +27,7 @@ Design docs: [docs/](docs/). Start with [ARCHITECTURE.md](docs/ARCHITECTURE.md).
 - [ ] gateway: WebSocket, identify, heartbeat, fan-out, presence, typing
 - [ ] gateway: ToDevice queue and Signal relay for calls
 - [ ] event bus: in-process, Valkey pub/sub for multi-node
-- [ ] media: chunked encrypted upload, Range download, storage in `BU_MEDIA_DIR`
+- [ ] media: chunked encrypted upload, Range download; `BU_STORAGE=local` (`BU_MEDIA_DIR`) or `s3` (multipart, optional signed downloads)
 - [ ] search: user and channel directory (pg_trgm)
 - [ ] TURN credentials endpoint and edge coturn stack
 - [ ] Rate limiting, request size limits, structured logs to `BU_LOG_DIR`
@@ -52,6 +52,7 @@ Design docs: [docs/](docs/). Start with [ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 - [ ] Signaling over encrypted `Signal` frames, DTLS fingerprint check
 - [ ] Web media engine (browser WebRTC)
+- [ ] Spike: encoded video to webview via WebCodecs on WebKitGTK, WebView2, WKWebView (UI.md §2, #24)
 - [ ] Native media engine (str0m, PipeWire/WGC/SCK capture, hardware encode)
 - [ ] Voice and video calls, screen share at 1080p
 - [ ] Watch-together (stream a file, and synced playback)
@@ -64,4 +65,4 @@ Design docs: [docs/](docs/). Start with [ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Open questions
 
-- Object storage (S3/MinIO) for media, or local disk only?
+- None right now.

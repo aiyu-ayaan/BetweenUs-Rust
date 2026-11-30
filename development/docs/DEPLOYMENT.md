@@ -29,6 +29,14 @@ BU_MEDIA_PATH=/mnt/hdd/betweenus/media
 BU_POSTGRES_PATH=/mnt/ssd/betweenus/postgres
 ```
 
+### Media on S3 instead of local disk
+
+Set `BU_STORAGE=s3` and the `S3_*` keys. Works with AWS S3, MinIO, Cloudflare
+R2, Backblaze B2 and Wasabi. `BU_MEDIA_PATH` is then unused for blobs (only
+temporary upload chunks, if any). With `S3_PRESIGNED_DOWNLOADS=true`, clients
+fetch files straight from the bucket, so downloads skip the home connection and
+the tunnel. The bucket can stay private; blobs are client-encrypted anyway.
+
 The server container runs as UID 10001. Create its directories first:
 
 ```bash

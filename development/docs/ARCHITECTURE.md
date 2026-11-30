@@ -41,12 +41,12 @@ crates/
   bu-proto/                wire types: REST bodies, gateway frames, IDs
   bu-crypto/               Olm/Megolm (vodozemac), key backup, media key helpers
   bu-client/               client core: REST + gateway client, state, signaling
-  bu-app/                  Dioxus UI, features `desktop` and `web`
+  bu-app/                  Dioxus 0.7 UI, features `desktop` and `web` (choice: UI.md §2)
   bu-server/               all services as modules + the `bu-server` binary
     src/auth/              register, login, sessions, devices, key directory
     src/api/               guilds, channels, members, invites, messages
     src/gateway/           WebSocket: events, presence, typing, signaling relay
-    src/media/             encrypted attachment blobs (local disk, S3 later)
+    src/media/             encrypted attachment blobs (local disk or S3)
     src/search/            directory search: users, guilds, channels (metadata)
     src/admin/             admin panel API: users, password reset, settings, SMTP
     src/bus.rs             event bus (in-process; Valkey pub/sub when split)
@@ -143,7 +143,7 @@ Details in [ENCRYPTION.md](ENCRYPTION.md).
 | admin | `admin` | user management, password reset, settings, SMTP, stats, audit | stateless |
 | api | `api` | guilds, channels, members, invites, message history | stateless |
 | gateway | `gateway` | WebSocket sessions, fan-out, presence, typing, signaling relay | bus between nodes |
-| media | `media` | encrypted blob upload and download | disk or object storage |
+| media | `media` | encrypted blob upload and download; `BU_STORAGE=local` or `s3` | disk or any S3-compatible store |
 | search | `search` | user, guild and channel directory search (metadata only) | stateless |
 
 All services share Postgres. When the gateway runs on more than one node,

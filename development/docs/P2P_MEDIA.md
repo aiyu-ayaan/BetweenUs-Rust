@@ -83,7 +83,7 @@ One trait in `bu-client::media`, two backends:
 | Backend | Used by | Implementation |
 |---|---|---|
 | browser | web build | `RTCPeerConnection`, `getUserMedia`, `getDisplayMedia` via `web-sys` |
-| native | desktop build | `str0m` (sans-IO WebRTC) + platform capture + hardware encoders |
+| native | desktop build | `str0m` (sans-IO WebRTC) + platform capture + hardware encoders; received video stays encoded and is decoded in the webview with WebCodecs (UI.md §2) |
 
 Native capture and encode:
 
