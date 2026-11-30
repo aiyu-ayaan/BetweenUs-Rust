@@ -6,7 +6,7 @@ to a sub-issue. Tick items here when their issue closes.
 
 Design docs: [docs/](docs/). Start with [ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-## Phase 0 — Design (current)
+## Phase 0 — Design (done)
 
 - [x] Architecture, services, data model ([ARCHITECTURE.md](docs/ARCHITECTURE.md))
 - [x] Encryption design ([ENCRYPTION.md](docs/ENCRYPTION.md))
