@@ -38,7 +38,7 @@ Targets:
 Cargo.toml                 workspace
 .env.example               every config key, documented
 docker-compose.yml         home stack: server, Postgres, cloudflared
-docker-compose.test.yml    Postgres for integration tests (port 55432)
+docker-compose.test.yml    Postgres (55432) and Redis (56379) for integration tests
 Dockerfile                 bu-server image, non-root UID 10001
 deploy/edge/               edge VM stack: coturn (STUN + fallback relay)
 crates/
@@ -99,8 +99,8 @@ the event bus, presence, voice states and rate limit counters. All of that can b
 rebuilt, so Redis runs without persistence and a restart loses nothing durable.
 One code path serves monolith and split mode.
 
-Not wired yet: `bu-server` still uses an in-process bus and in-memory presence
-(#11); rate limits are not built (#15).
+Presence and voice-state keys carry a TTL, so state left by a dead node expires.
+Rate limits are not built yet (#15).
 
 Why Postgres over SQLite: services can split across processes and hosts, it has
 `LISTEN/NOTIFY`, trigram search for the directory, and solid concurrent writes.

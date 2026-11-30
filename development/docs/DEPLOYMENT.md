@@ -9,7 +9,7 @@ next to `docker-compose.yml`.
 |---|---|---|
 | `docker-compose.yml` | home server | `server` (bu-server + web client), `postgres`, `redis`, `cloudflared` |
 | `deploy/edge/docker-compose.yml` | public edge VM | `coturn` (STUN + fallback relay) |
-| `docker-compose.test.yml` | dev machine | throwaway `postgres` on `:55432` for `cargo test` |
+| `docker-compose.test.yml` | dev machine | throwaway `postgres` on `:55432` and `redis` on `:56379` for `cargo test` |
 
 ### Run locally (same stack as production)
 

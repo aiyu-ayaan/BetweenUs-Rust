@@ -248,5 +248,5 @@ gets `ready` and fetches history pages after its last known message id.
 Every write publishes `{audience, event}`, where the audience is a user, a
 guild or a channel (DM recipients). Gateway nodes subscribe and push to
 matching sockets. The bus is the Redis pub/sub channel `bu:events`
-(`REDIS_URL`), in monolith and split mode alike. Until #11 lands the server uses
-an in-process `tokio::sync::broadcast`.
+(`REDIS_URL`), in monolith and split mode alike. Each node fans incoming messages
+out to its own sockets through an in-process `tokio::sync::broadcast`.

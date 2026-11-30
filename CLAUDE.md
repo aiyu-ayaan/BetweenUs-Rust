@@ -63,7 +63,7 @@ scripts/init-env.sh                     # .env with random secrets + data/ folde
 docker compose up -d                    # server + postgres + redis
 docker compose up -d postgres redis && cargo run -p bu-server   # local dev without the image
 docker compose --profile tunnel up -d   # plus cloudflared
-# tests need Postgres on :55432
+# tests need Postgres on :55432 and Redis on :56379
 docker compose -f docker-compose.test.yml up -d
 DATABASE_URL=postgres://betweenus:betweenus@localhost:55432/betweenus cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings

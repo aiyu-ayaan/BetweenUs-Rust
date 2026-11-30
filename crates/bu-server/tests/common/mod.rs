@@ -1,6 +1,7 @@
 //! Test harness: the full app over a fresh database per test (`#[sqlx::test]`).
-//! Needs Postgres: `docker compose -f docker-compose.test.yml up -d` and
+//! Needs Postgres and Redis: `docker compose -f docker-compose.test.yml up -d` and
 //! `DATABASE_URL=postgres://betweenus:betweenus@localhost:55432/betweenus`.
+//! `REDIS_URL` defaults to `redis://localhost:56379`.
 #![allow(dead_code)]
 
 use axum::Router;

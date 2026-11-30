@@ -71,7 +71,7 @@ The board and repo are public: no secrets, personal data or captures in issues.
 ```bash
 cargo fmt --all
 cargo clippy --workspace --all-targets -- -D warnings
-docker compose -f docker-compose.test.yml up -d    # Postgres for tests on :55432
+docker compose -f docker-compose.test.yml up -d    # tests: Postgres :55432, Redis :56379
 DATABASE_URL=postgres://betweenus:betweenus@localhost:55432/betweenus cargo test --workspace
 ```
 
