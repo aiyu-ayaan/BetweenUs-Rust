@@ -195,8 +195,12 @@ Tracked in [`development/TODO.md`](development/TODO.md) and on the [Aiyu Dev Boa
   - [x] Postgres schema and startup migrations (`#4`)
   - [x] Password auth, Argon2id, access JWT, rotating refresh tokens with reuse detection, devices (`#5`)
   - [x] Admin-configured GitHub/Google OAuth (PKCE) and email domain allowlist (`#25`)
-  - [x] Guilds, channels, members, invites, DMs/group DMs, ciphertext messages, reactions, pins (`#7`, `#8`)
-  - [ ] In progress: Dockerfile/compose polish (`#3`), E2EE account vault & channel key directory (`#6`), read receipts WebSocket ack (`#28`), WebSocket gateway & call signaling (`#9`, `#10`), chunked media local/S3 (`#12`), admin panel & users relationships (`#22`, `#26`), OpenAPI/Swagger UI (`#27`), plus Valkey bus (`#11`), search (`#13`), TURN (`#14`), rate limits & structured logs (`#15`), integration tests (`#16`), backup script (`#17`), SMTP (`#23`)
+  - [x] E2EE account vault, escrow, factors, device grants, and channel key directory (`#6`)
+  - [x] Guilds, channels, members, invites, DMs/group DMs, ciphertext messages, reactions, pins, read receipts (`#7`, `#8`, `#28`)
+  - [x] WebSocket gateway (identify, heartbeat, fan-out, presence, typing, send/ack) and P2P call signaling relay (`#9`, `#10`)
+  - [x] Chunked encrypted media uploads and `Range` downloads (`BU_STORAGE=local` or `s3`) (`#12`)
+  - [x] OpenAPI 3.1 spec (`/api/openapi.json`) and offline Swagger UI (`/api/docs`) (`#27`)
+  - [ ] Remaining Phase 1: Dockerfile/compose log path polish (`#3`), Valkey bus (`#11`), directory search (`#13`), TURN credentials (`#14`), rate limits & structured logs (`#15`), full integration test suite (`#16`, 39 tests passing so far), backup/restore script (`#17`), admin settings & SMTP (`#22`, `#23`), user relationships (`#26`)
 - **Phase 2 — Client core & crypto (`#18`):** `bu-crypto` (vault, wraps, sealing) and `bu-client` (REST + gateway + sync)
 - **Phase 3 — Desktop & web UI (`#19`):** Dioxus 0.7 app shell, chat, settings, admin panel
 - **Phase 4 — P2P media (`#20`):** WebRTC signaling with `fp_mac`, web + native `str0m` engines, WebCodecs spike (`#24`), calls, 1080p screen share, watch-together
