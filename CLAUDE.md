@@ -1,0 +1,63 @@
+# BetweenUs
+
+Self-hostable, end-to-end encrypted chat and calling app with a Discord-style
+layout (servers, channels, DMs, voice rooms). Calls, video, screen share and
+watch-together run peer to peer. Rust everywhere: server, client core, and the
+Dioxus UI for desktop + web. Android (Kotlin) is future scope.
+
+Status: **Phase 0 (design) done. Phase 1 (server) next.** No code yet.
+
+## Where things are
+
+| Path | What |
+|---|---|
+| `development/TODO.md` | roadmap; mirrors the GitHub board |
+| `development/docs/ARCHITECTURE.md` | crates, services, data model, decisions |
+| `development/docs/PROTOCOL.md` | REST endpoints, gateway frames, event bus |
+| `development/docs/ENCRYPTION.md` | Olm/Megolm, devices, key backup, threat model |
+| `development/docs/P2P_MEDIA.md` | ICE, no SFU, opt-in relay, screen share, watch-together |
+| `development/docs/DEPLOYMENT.md` | Docker stacks, storage paths, Cloudflare Tunnel, edge VM |
+| `development/docs/UI.md` | layout, design tokens, feature map |
+| `.env.example` | every config key |
+| `docker-compose.yml` | home stack: server, postgres, cloudflared (profile `tunnel`) |
+| `deploy/edge/docker-compose.yml` | edge VM: coturn (STUN + fallback relay) |
+
+Planned crates (ARCHITECTURE §2): `bu-proto`, `bu-crypto`, `bu-client`,
+`bu-app`, `bu-server` (modules `auth`, `api`, `gateway`, `media`, `search`, `bus`).
+
+## Fixed decisions (do not change without the owner)
+
+- The server never sees plaintext; it stores ciphertext and routes signaling.
+- Media is direct P2P, no SFU. The relay (coturn on the edge VM) is an opt-in fallback only.
+- Text is hybrid: P2P data channel when online, always also stored on the server
+  as ciphertext so every device syncs history.
+- One binary runs all services; `BU_SERVICES` selects a subset to split later.
+- Postgres is the only required store. Valkey only when the gateway is multi-node.
+- **Docker-only deployment.** Every persistent path is a host path in `.env`
+  (`BU_MEDIA_PATH`, `BU_POSTGRES_PATH`, `BU_LOG_PATH`, `BU_BACKUP_PATH`),
+  mounted at a fixed container path.
+- Hosting: app + DB on the owner's home server, public via Cloudflare Tunnel
+  (HTTP/WSS only). A 1 GB Oracle VM runs coturn, because UDP cannot pass the tunnel.
+- Cloudflare limits shape the API: uploads chunked at 8 MiB, gateway heartbeat every 30 s.
+- The UI copies Discord's layout only: own name, colours, icons. No Discord assets.
+
+## Commands (once Phase 1 lands)
+
+```bash
+cp .env.example .env
+docker compose up -d                    # server + postgres
+docker compose --profile tunnel up -d   # plus cloudflared
+cargo test --workspace
+cargo clippy --workspace -- -D warnings
+```
+
+## Working rules
+
+- Track work on the Aiyu Dev Board (repo `aiyu-ayaan/BetweenUs-Rust`); keep
+  `development/TODO.md` in sync. Close issues with `Closes #N` in commits.
+- Commits: conventional style (`feat(server): ...`), no AI attribution or
+  co-author trailers.
+- Update the matching doc in `development/docs/` in the same commit as a design change.
+- Use CodeGraph (`codegraph_explore`) once a `.codegraph/` index exists.
+- UI work: follow `development/docs/UI.md` tokens; use the `ui-ux-pro-max` and
+  `frontend-design` skills.

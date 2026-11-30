@@ -1,0 +1,173 @@
+# BetweenUs — Architecture
+
+BetweenUs is a self-hostable, end-to-end encrypted chat and calling app with a
+Discord-style layout (servers, channels, DMs, voice rooms). Calls, video, screen
+share and watch-together run **peer to peer** with no media server in the middle.
+
+Targets:
+
+| Target | Stack | Status |
+|---|---|---|
+| Desktop (Linux, Windows, macOS) | Rust, Dioxus desktop | Phase 1 |
+| Web | Rust → WASM, Dioxus web | Phase 1 |
+| Android | Kotlin + Jetpack Compose, Rust core over UniFFI | Future |
+
+## 1. Guiding decisions
+
+1. **One Cargo workspace, one language.** Client core, crypto, wire protocol and
+   all server services live in this repository and share types.
+2. **The server never sees plaintext.** It stores ciphertext, routes signaling,
+   and holds public keys. Message search over content runs on the client.
+3. **Media is direct.** WebRTC peer connections with ICE (host, server-reflexive,
+   IPv6, UPnP/NAT-PMP mapped candidates). No SFU. No TURN by default
+   (see [P2P_MEDIA.md](P2P_MEDIA.md) for the trade-off and the opt-in fallback).
+4. **Text is hybrid.** Messages go live over a P2P data channel when both peers
+   are online, and are always also written to the server as ciphertext. That
+   keeps history on every device after login, and works when the other side is
+   offline.
+5. **Monolith by default, services when needed.** One binary runs every service.
+   `BU_SERVICES=auth,gateway` runs a subset, so a deployment can split services
+   across hosts without code changes.
+6. **One `.env`.** Every service reads the same file; each reads only its keys.
+
+## 2. Repository layout
+
+```
+Cargo.toml                 workspace
+.env.example               every config key, documented
+docker-compose.yml         home stack: server, Postgres, cloudflared
+deploy/edge/               edge VM stack: coturn (STUN + fallback relay)
+crates/
+  bu-proto/                wire types: REST bodies, gateway frames, IDs
+  bu-crypto/               Olm/Megolm (vodozemac), key backup, media key helpers
+  bu-client/               client core: REST + gateway client, state, signaling
+  bu-app/                  Dioxus UI, features `desktop` and `web`
+  bu-server/               all services as modules + the `bu-server` binary
+    src/auth/              register, login, sessions, devices, key directory
+    src/api/               guilds, channels, members, invites, messages
+    src/gateway/           WebSocket: events, presence, typing, signaling relay
+    src/media/             encrypted attachment blobs (local disk, S3 later)
+    src/search/            directory search: users, guilds, channels (metadata)
+    src/bus.rs             event bus (in-process; Valkey pub/sub when split)
+development/
+  TODO.md                  roadmap and task list (mirrors the GitHub board)
+  docs/                    design documents (this folder)
+```
+
+`android/` (Kotlin) arrives in the Android phase and consumes `bu-client` and
+`bu-crypto` through UniFFI bindings.
+
+## 3. Runtime view
+
+```
+ ┌────────────── Client (desktop / web) ──────────────┐
+ │ bu-app (Dioxus UI)                                 │
+ │   └─ bu-client ── REST ───────────┐                │
+ │        │       └─ Gateway WS ─────┼──┐             │
+ │        ├─ bu-crypto (Olm/Megolm)  │  │             │
+ │        └─ media engine (WebRTC) ◄═╪══╪══ P2P ══►  peer
+ └───────────────────────────────────┼──┼─────────────┘
+                                     ▼  ▼
+ ┌──────────────── bu-server (one binary) ────────────┐
+ │ auth   api   gateway   media   search              │
+ │   └─────┴───────┴────── bus ──────┘                │
+ │         Postgres                Valkey (optional)  │
+ └────────────────────────────────────────────────────┘
+```
+
+- **REST (JSON over HTTPS)**: account, guild and channel CRUD, history pages,
+  key directory, attachments.
+- **Gateway (WebSocket, binary postcard frames)**: live events, presence, typing,
+  and the WebRTC signaling relay. Binary frames keep the hot path small.
+- **P2P (WebRTC)**: audio, camera, screen share, watch-together video, and a
+  data channel for live text and playback control.
+- **STUN / relay**: coturn on a public edge host answers STUN on UDP 3478 so
+  clients learn their public address, and relays only when direct paths fail
+  (opt-in). Neither can decrypt media.
+
+## 4. Data model
+
+Postgres is the store of record. Valkey is optional: in monolith mode an
+in-process bus and in-memory presence are enough.
+
+Why Postgres over SQLite: services can split across processes and hosts, it has
+`LISTEN/NOTIFY`, trigram search for the directory, and solid concurrent writes.
+Why not CockroachDB or Scylla: heavier to self-host, and a couple's server does
+not need them. One Postgres handles thousands of active users.
+
+Core tables (see `crates/bu-server/migrations/`):
+
+| Table | Purpose |
+|---|---|
+| `users` | id, username, display name, Argon2id password hash |
+| `devices` | one per login, Curve25519/Ed25519 identity keys |
+| `one_time_keys` | Olm one-time keys, each claimed once |
+| `key_backups` | encrypted Megolm key backup per user (server cannot read it) |
+| `sessions` | refresh tokens, device link, expiry |
+| `guilds` | Discord-style "server": name, icon, owner |
+| `channels` | text, voice, category; `parent_id` for nesting; DMs have no guild |
+| `members` | user in guild, nickname, joined at |
+| `roles` | permission bitsets (phase 2) |
+| `invites` | code, guild, uses, expiry |
+| `messages` | id (UUIDv7), channel, author, **ciphertext**, sender device |
+| `attachments` | encrypted blob id, size, uploader (file key travels inside the message) |
+| `read_states` | last read message per user per channel (multi-device sync) |
+
+IDs are UUIDv7: time-sortable, generated anywhere, no coordination.
+
+## 5. Encryption summary
+
+Details in [ENCRYPTION.md](ENCRYPTION.md).
+
+- Each login creates a **device** with an Olm account (vodozemac).
+- Channel messages use **Megolm** group sessions. Session keys reach each member
+  device over pairwise **Olm** sessions.
+- Megolm session keys are backed up to the server, encrypted with a key derived
+  from the user's recovery passphrase (Argon2id, then XChaCha20-Poly1305). A new
+  device logs in, unlocks the backup and decrypts full history. That is how
+  "log in anywhere and keep your data" works while the server reads nothing.
+- Calls use DTLS-SRTP. The DTLS fingerprint travels inside the encrypted
+  signaling message, so a malicious server cannot intercept the call.
+
+## 6. Services
+
+| Service | Module | Responsibilities | Scales by |
+|---|---|---|---|
+| auth | `auth` | register, login, refresh, devices, key directory, key backup | stateless |
+| api | `api` | guilds, channels, members, invites, message history | stateless |
+| gateway | `gateway` | WebSocket sessions, fan-out, presence, typing, signaling relay | bus between nodes |
+| media | `media` | encrypted blob upload and download | disk or object storage |
+| search | `search` | user, guild and channel directory search (metadata only) | stateless |
+
+All services share Postgres. When the gateway runs on more than one node,
+`VALKEY_URL` enables pub/sub on the bus so events reach every node.
+
+## 7. Performance budget
+
+- Gateway frames: postcard binary, typically under 200 bytes per message event.
+- Server: axum + tokio, sqlx pool, no ORM.
+- Client: Dioxus signals, virtualised message list, decryption off the UI thread,
+  local cache of decrypted messages (encrypted at rest on desktop).
+- Media: hardware encoders first (VAAPI, NVENC, QuickSync, VideoToolbox,
+  Media Foundation), H.264 for screen share with content hint `detail`, so text
+  stays sharp at 1080p with low CPU. See [P2P_MEDIA.md](P2P_MEDIA.md).
+
+## 8. Deployment
+
+- Docker only: `docker compose up -d` runs `bu-server` and Postgres. Every
+  storage location is a host path in `.env` (see [DEPLOYMENT.md](DEPLOYMENT.md)).
+- Reference setup: app and database on a home server, published through
+  Cloudflare Tunnel; a small public VM runs STUN + the fallback relay (UDP
+  cannot pass the tunnel). See
+  [P2P_MEDIA.md §4](P2P_MEDIA.md#4-reference-deployment-home-server--small-public-edge-vm).
+- Ports: `bu-server` 8080 TCP (HTTP + WebSocket, behind the tunnel or TLS proxy);
+  coturn 3478 UDP/TCP and 49152–49252 UDP on the edge host.
+- `bu-server` serves the built web client as static files (`BU_WEB_DIR`).
+
+## 9. Related documents
+
+- [ENCRYPTION.md](ENCRYPTION.md): keys, devices, backup, threat model
+- [P2P_MEDIA.md](P2P_MEDIA.md): NAT traversal, calls, screen share, watch-together
+- [PROTOCOL.md](PROTOCOL.md): REST endpoints and gateway frames
+- [UI.md](UI.md): layout, design tokens, feature map
+- [DEPLOYMENT.md](DEPLOYMENT.md): Docker stacks, storage paths, tunnel, edge relay
