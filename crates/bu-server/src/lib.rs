@@ -8,6 +8,7 @@ pub mod chat;
 pub mod config;
 pub mod crypto;
 pub mod db;
+pub mod e2ee;
 pub mod error;
 pub mod health;
 pub mod state;
@@ -80,6 +81,9 @@ pub fn app(state: AppState) -> Router {
     let mut api = OpenApiRouter::with_openapi(ApiDoc::openapi()).merge(health::router());
     if cfg.runs(Service::Auth) {
         api = api.merge(auth::router()).merge(users::router());
+    }
+    if cfg.runs(Service::E2ee) {
+        api = api.merge(e2ee::router());
     }
     if cfg.runs(Service::Api) {
         api = api.merge(chat::router());
