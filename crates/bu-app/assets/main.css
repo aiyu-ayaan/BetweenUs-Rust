@@ -628,6 +628,9 @@ th { color: var(--text-muted); }
 .scrim { position: absolute; inset: 0; z-index: 25; border: 0; background: var(--scrim); }
 
 @media (max-width: 1023px) {
+  /* The friends tabs take their own line before the title gets squeezed. */
+  .bar:has(.tabs) { flex-wrap: wrap; padding-top: 4px; padding-bottom: 4px; }
+  .tabs { flex-basis: 100%; margin: 0; padding: 2px; border: 0; }
   .icon-button.wide-only { display: none; }
   .icon-button.narrow-only { display: inline-grid; }
   .members { display: none; }
@@ -654,8 +657,6 @@ th { color: var(--text-muted); }
   .settings-item.danger { margin-top: 0; }
   .settings-page { padding: 16px; }
   .page { padding: 12px 16px; }
-  .bar:has(.tabs) { flex-wrap: wrap; padding-top: 4px; padding-bottom: 4px; }
-  .tabs { flex-basis: 100%; margin: 0; padding: 2px; border: 0; }
 }
 
 /* Fingers need bigger targets, and cannot hover. */
