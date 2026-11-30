@@ -3,6 +3,7 @@
 
 mod ecdh;
 mod factors;
+mod file;
 mod grant;
 mod message;
 mod seal;
@@ -14,6 +15,7 @@ pub use factors::{
     PortableFactor, normalize_recovery_code, normalize_secret, open_with_secret, recovery_code,
     seal_with_secret,
 };
+pub use file::{CHUNK_PLAIN, CHUNK_SEALED, FileOpener, FileSealer, NONCE_PREFIX_LEN, sealed_size};
 pub use grant::{DeviceGrant, open_grant, seal_grant};
 pub use message::{
     FileRef, MAX_ATTACHMENTS, MAX_ENVELOPE_BYTES, MessageBody, envelope_epoch, open_message,

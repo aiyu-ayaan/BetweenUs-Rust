@@ -6,6 +6,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+aead-stream = { version = "0.6.0", features = ["alloc"] }
 argon2 = { version = "0.6.0", default-features = false, features = ["alloc", "zeroize"] }
 base64 = "0.23.1"
 bu-proto = { version = "0.1.0", path = "../bu-proto" }
