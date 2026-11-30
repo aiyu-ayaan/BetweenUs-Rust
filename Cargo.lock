@@ -67,6 +67,7 @@ dependencies = [
  "blake2",
  "cpufeatures 0.3.1",
  "password-hash",
+ "zeroize",
 ]
 
 [[package]]
@@ -270,6 +271,7 @@ dependencies = [
 name = "bu-crypto"
 version = "0.1.0"
 dependencies = [
+ "argon2",
  "base64 0.23.1",
  "chacha20poly1305",
  "getrandom 0.4.3",
@@ -278,6 +280,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "thiserror",
+ "unicode-normalization",
  "x25519-dalek",
  "zeroize",
 ]

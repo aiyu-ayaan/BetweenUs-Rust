@@ -2,10 +2,15 @@
 //! (development/docs/ENCRYPTION.md). No I/O.
 
 mod ecdh;
+mod factors;
 mod seal;
 mod vault;
 
 pub use ecdh::{PublicKey, SecretKey};
+pub use factors::{
+    PortableFactor, normalize_recovery_code, normalize_secret, open_with_secret, recovery_code,
+    seal_with_secret,
+};
 pub use seal::{b64, open, seal, unb64};
 pub use vault::Keyring;
 
