@@ -21,11 +21,12 @@ uuid = { version = "1.29.3", features = ["v7", "serde"] }
 chrono = { version = "0.4.45", default-features = false, features = ["wasmbind"] }
 gloo-net = { version = "0.8", default-features = false, features = ["websocket"] }
 gloo-timers = { version = "0.4", features = ["futures"] }
+wasm-bindgen-futures = "0.4"
 uuid = { version = "1.29.3", features = ["js"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls"] }
-tokio = { version = "1.54.1", features = ["time"] }
+tokio = { version = "1.54.1", features = ["rt", "time"] }
 tokio-tungstenite = { version = "0.30.0", features = ["rustls-tls-webpki-roots"] }
 
 [dev-dependencies]

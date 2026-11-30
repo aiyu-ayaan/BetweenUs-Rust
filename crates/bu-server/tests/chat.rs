@@ -34,10 +34,7 @@ async fn guilds_and_channels_crud_and_events(pool: PgPool) {
     assert_eq!(guild["name"], "Home");
     assert_eq!(guild["owner_id"], ada_id);
 
-    let ev = tokio::time::timeout(std::time::Duration::from_secs(2), rx.recv())
-        .await
-        .expect("guild_create timeout")
-        .expect("guild_create event");
+    let ev = common::next_event(&mut rx).await;
     assert!(matches!(
         ev.payload,
         Payload::Event(ServerEvent::GuildCreate(_))

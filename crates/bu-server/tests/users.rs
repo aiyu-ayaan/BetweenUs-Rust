@@ -189,3 +189,106 @@ async fn search_finds_people_but_not_blocked_ones(pool: PgPool) {
         .status(400);
     app.get("/api/search/users?q=bo", None).await.status(401);
 }
+
+#[sqlx::test(migrator = "bu_server::MIGRATOR")]
+async fn a_block_stops_edits_and_reactions_too(pool: PgPool) {
+    let app = TestApp::new(pool.clone()).await;
+    let (ada, ada_id) = app.user("ada").await;
+    let (bo, bo_id) = app.user("bo").await;
+    let dm = app
+        .post("/api/dms", Some(&ada), json!({"recipients": [bo_id]}))
+        .await
+        .status(201);
+    let channel = dm["id"].as_str().unwrap();
+    // A message sent before the block, stored directly: its content is opaque.
+    let message = uuid::Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO messages (id, channel_id, author_id, content, epoch)
+         VALUES ($1, $2::uuid, $3::uuid, '{}', 1)",
+    )
+    .bind(message)
+    .bind(channel)
+    .bind(&ada_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    app.put(
+        &format!("/api/users/@me/relationships/{ada_id}"),
+        Some(&bo),
+        json!({"type": "block"}),
+    )
+    .await
+    .ok();
+
+    let base = format!("/api/channels/{channel}");
+    for refused in [
+        app.patch(
+            &format!("{base}/messages/{message}"),
+            Some(&ada),
+            json!({"content": "{}"}),
+        )
+        .await,
+        app.put(
+            &format!("{base}/messages/{message}/reactions/x"),
+            Some(&ada),
+            json!({}),
+        )
+        .await,
+        app.put(&format!("{base}/pins/{message}"), Some(&ada), json!({}))
+            .await,
+    ] {
+        assert_eq!(refused.status(403)["code"], "blocked");
+    }
+}
+
+#[sqlx::test(migrator = "bu_server::MIGRATOR")]
+async fn deleting_an_account_clears_every_list_naming_it(pool: PgPool) {
+    let app = TestApp::new(pool).await;
+    let (ada, _) = app.user("ada").await;
+    let (bo, bo_id) = app.user("bo").await;
+    let (cy, cy_id) = app.user("cy").await;
+    // ada owns a group; bo is the longest-standing other member.
+    let group = app
+        .post(
+            "/api/dms",
+            Some(&ada),
+            json!({"recipients": [bo_id, cy_id], "name": "three"}),
+        )
+        .await
+        .status(201);
+    app.post(
+        "/api/users/@me/relationships",
+        Some(&bo),
+        json!({"username": "ada"}),
+    )
+    .await
+    .ok();
+    app.call(
+        axum::http::Method::DELETE,
+        "/api/users/@me",
+        Some(&ada),
+        Some(json!({"password": "password123"})),
+    )
+    .await
+    .status(204);
+    assert!(
+        kinds(
+            &app.get("/api/users/@me/relationships", Some(&bo))
+                .await
+                .ok()
+        )
+        .is_empty()
+    );
+    let after = app
+        .get(
+            &format!("/api/channels/{}", group["id"].as_str().unwrap()),
+            Some(&cy),
+        )
+        .await
+        .ok();
+    assert!(
+        after["owner_id"].is_string(),
+        "the group has an owner again"
+    );
+    assert_eq!(after["recipients"].as_array().unwrap().len(), 2);
+}

@@ -10,6 +10,7 @@ pub mod state;
 pub use api::{Client, SessionStore, segment};
 pub use bu_crypto::{FileRef, MessageBody};
 pub use bu_proto as proto;
+pub use e2ee::MAX_FILE_BYTES;
 pub use reqwest::Method;
 pub use state::{ChatMessage, State};
 

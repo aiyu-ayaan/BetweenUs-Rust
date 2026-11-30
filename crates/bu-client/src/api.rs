@@ -199,10 +199,10 @@ impl Client {
         let mut response = self
             .raw(method.clone(), path, token.as_deref(), body.as_ref())
             .await?;
-        if response.status() == reqwest::StatusCode::UNAUTHORIZED
-            && let Some(stale) = token
-        {
-            self.refresh(Some(&stale)).await?;
+        if response.status() == reqwest::StatusCode::UNAUTHORIZED {
+            // Signed out already: another request found the session gone.
+            let stale = token.ok_or(Error::SignedOut)?;
+            self.refresh(Some(stale)).await?;
             let fresh = self.access_token();
             response = self
                 .raw(method, path, fresh.as_deref(), body.as_ref())
@@ -212,8 +212,20 @@ impl Client {
     }
 
     /// Trades the refresh token for a new pair, unless another caller already
-    /// replaced the `stale` access token.
-    async fn refresh(&self, stale: Option<&str>) -> Result<Option<TokenResponse>> {
+    /// replaced the `stale` access token. Runs to the end even if the caller
+    /// goes away: the server spends the old token on receipt, so dropping the
+    /// reply would lose the session.
+    async fn refresh(&self, stale: Option<String>) -> Result<Option<TokenResponse>> {
+        let client = self.clone();
+        let (done, result) = futures::channel::oneshot::channel();
+        crate::gateway::detach(async move {
+            // Nobody waiting is fine: the new token is stored either way.
+            let _ = done.send(client.rotate_tokens(stale.as_deref()).await);
+        });
+        result.await.map_err(|_| Error::SignedOut)?
+    }
+
+    async fn rotate_tokens(&self, stale: Option<&str>) -> Result<Option<TokenResponse>> {
         let _guard = self.0.refreshing.lock().await;
         let current = lock(&self.0.tokens).clone();
         if stale.is_some() && current.as_ref().map(|t| t.access.as_str()) != stale {
@@ -238,6 +250,9 @@ impl Client {
         let tokens: TokenResponse = check(response).await?.json().await.map_err(network)?;
         // Another tab may have signed in as someone else.
         if current.is_some_and(|t| t.user_id != tokens.user.id) {
+            // The new token is theirs: save it, or their next use of the spent
+            // one signs them out.
+            (self.0.store.save)(Some(&format!("{}\n{}", self.0.base, tokens.refresh_token)));
             *lock(&self.0.tokens) = None;
             *self.keys() = None;
             return Err(Error::SignedOut);
@@ -246,33 +261,51 @@ impl Client {
         Ok(Some(tokens))
     }
 
-    /// `PUT` raw bytes, such as one upload chunk.
-    pub(crate) async fn put_bytes(&self, path: &str, bytes: Vec<u8>) -> Result<()> {
-        let mut token = self.access_token();
-        for retry in [false, true] {
-            let mut request = self
-                .0
-                .http
-                .put(format!("{}{path}", self.0.base))
-                .header("content-type", "application/octet-stream")
-                .body(bytes.clone());
-            if let Some(token) = &token {
-                request = request.bearer_auth(token);
-            }
-            let response = request.send().await.map_err(network)?;
-            match &token {
-                Some(stale) if !retry && response.status() == reqwest::StatusCode::UNAUTHORIZED => {
-                    self.refresh(Some(stale)).await?;
-                    token = self.access_token();
-                }
-                _ => return check(response).await.map(drop),
-            }
+    /// A request outside the JSON helpers, with the same refresh-and-retry.
+    async fn authorised(
+        &self,
+        build: impl Fn(&reqwest::Client, &str) -> reqwest::RequestBuilder,
+        path: &str,
+    ) -> Result<reqwest::Response> {
+        let url = format!("{}{path}", self.0.base);
+        let send = |token: &str| build(&self.0.http, &url).bearer_auth(token).send();
+        let token = self.access_token().ok_or(Error::SignedOut)?;
+        let mut response = send(&token).await.map_err(network)?;
+        if response.status() == reqwest::StatusCode::UNAUTHORIZED {
+            self.refresh(Some(token)).await?;
+            let fresh = self.access_token().ok_or(Error::SignedOut)?;
+            response = send(&fresh).await.map_err(network)?;
         }
-        Err(Error::SignedOut)
+        check(response).await
     }
 
-    pub(crate) async fn get_bytes(&self, path: &str) -> Result<Vec<u8>> {
-        let response = self.send::<Value>(Method::GET, path, None).await?;
+    /// `PUT` raw bytes, such as one upload chunk.
+    pub(crate) async fn put_bytes(&self, path: &str, bytes: Vec<u8>) -> Result<()> {
+        self.authorised(
+            |http, url| {
+                http.put(url)
+                    .header("content-type", "application/octet-stream")
+                    .body(bytes.clone())
+            },
+            path,
+        )
+        .await
+        .map(drop)
+    }
+
+    /// At most `limit` bytes: whoever uploaded the blob does not decide how
+    /// much this app buffers.
+    pub(crate) async fn get_bytes(&self, path: &str, limit: u64) -> Result<Vec<u8>> {
+        let range = format!("bytes=0-{}", limit.saturating_sub(1));
+        let response = self
+            .authorised(|http, url| http.get(url).header("range", &range), path)
+            .await?;
+        if response
+            .content_length()
+            .is_some_and(|length| length > limit)
+        {
+            return Err(bu_crypto::Error::TooLarge.into());
+        }
         Ok(response.bytes().await.map_err(network)?.to_vec())
     }
 

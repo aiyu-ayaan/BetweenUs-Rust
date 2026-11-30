@@ -5,12 +5,12 @@ use std::time::Duration;
 use bu_client::gateway::sleep;
 use bu_client::proto::chat::{ChannelKind, HistoryQuery, MessageKind, ReadState};
 use bu_client::proto::gateway::ClientFrame;
-use bu_client::{ChatMessage, Method, State, segment};
+use bu_client::{ChatMessage, MAX_FILE_BYTES, Method, State, segment};
 use chrono::{DateTime, Local, TimeDelta, Utc};
 use dioxus::prelude::*;
 use uuid::Uuid;
 
-use super::files::{Attachment, File, MAX_FILE_BYTES};
+use super::files::{Attachment, File};
 use super::modals::{Confirm, Modal};
 use super::shell::{MemberPane, MenuButton, channel_title, dm_partner};
 use super::{Avatar, Icon, IconButton, Svg, display_name, when};
@@ -715,7 +715,6 @@ fn Composer(
         if (text.is_empty() && files.peek().is_empty()) || *uploading.peek() {
             return;
         }
-        drafts.write().remove(&channel_id);
         typed_at.set(None);
         let reply_to = reply.replace(None);
         let client = app.api();
@@ -725,6 +724,12 @@ fn Composer(
         // Component-scoped when files are involved: leaving the channel cancels
         // an upload. Plain text must always finish.
         let with_files = !attached.is_empty();
+        // With files the words stay in the box until the message is sent, so a
+        // cancelled upload loses nothing.
+        if !with_files {
+            drafts.write().remove(&channel_id);
+        }
+        let typed = drafts.peek().get(&channel_id).cloned();
         let task = async move {
             let result = async {
                 let mut refs = Vec::with_capacity(attached.len());
@@ -742,6 +747,9 @@ fn Composer(
                 uploading.set(false);
                 if result.is_ok() {
                     files.write().clear();
+                    if drafts.peek().get(&channel_id) == typed.as_ref() {
+                        drafts.write().remove(&channel_id);
+                    }
                 }
             }
             match result {
@@ -749,6 +757,7 @@ fn Composer(
                     state.write().upsert_message(item);
                     Ok(())
                 }
+                Err(err) if with_files => Err(err),
                 Err(err) => {
                     // The words go back in the box, ahead of anything newer.
                     let mut drafts = drafts.write();

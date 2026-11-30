@@ -7,8 +7,6 @@ use super::{Icon, Svg, bytes};
 use crate::app::use_app;
 use crate::platform;
 
-/// Files are held in memory while sealed or opened.
-pub const MAX_FILE_BYTES: u64 = 100 * 1024 * 1024;
 /// Larger pictures wait for a click.
 const PREVIEW_BYTES: u64 = 8 * 1024 * 1024;
 const PLAIN_BYTES: &str = "application/octet-stream";
@@ -29,27 +27,30 @@ pub fn Attachment(file: File) -> Element {
     let app = use_app();
     let file = file.0;
     let image = image_type(&file.content_type);
-    let mut preview = use_signal(|| None::<String>);
     let mut busy = use_signal(|| false);
     let name = file.name.clone();
     let size = bytes(i64::try_from(file.size).unwrap_or(i64::MAX));
+    let blob_id = file.blob_id;
+    let preview = app.previews.read().get(&blob_id).cloned();
 
+    // Fetched once per session, however often the row is shown.
     let source = file.clone();
     use_future(move || {
         let file = source.clone();
+        let mut previews = app.previews;
         async move {
             let Some(mime) = image.filter(|_| file.size <= PREVIEW_BYTES) else {
                 return;
             };
-            // A failed preview still leaves the download button.
-            if let Ok(data) = app.api().download_file(&file).await {
-                preview.set(platform::object_url(&data, mime));
+            if previews.peek().contains_key(&blob_id) {
+                return;
             }
-        }
-    });
-    use_drop(move || {
-        if let Some(url) = preview.peek().as_ref() {
-            platform::revoke_url(url);
+            // A failed preview still leaves the download button.
+            if let Ok(data) = app.api().download_file(&file).await
+                && let Some(url) = platform::object_url(&data, mime)
+            {
+                previews.write().insert(blob_id, url);
+            }
         }
     });
 
@@ -78,7 +79,7 @@ pub fn Attachment(file: File) -> Element {
 
     rsx! {
         div { class: "attachment",
-            if let Some(url) = preview() {
+            if let Some(url) = preview {
                 img { src: "{url}", alt: "{name}" }
             }
             button {

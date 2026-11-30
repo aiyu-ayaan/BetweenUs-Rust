@@ -67,11 +67,23 @@ impl AppState {
     /// Shows accounts that can now see each other who is online, without
     /// waiting for their next status change.
     pub async fn introduce(&self, users: &[Uuid]) {
+        self.show_presence(users, None).await;
+    }
+
+    /// The same, when everyone but `newcomer` already knows the others.
+    pub async fn introduce_newcomer(&self, newcomer: Uuid, members: &[Uuid]) {
+        self.show_presence(members, Some(newcomer)).await;
+    }
+
+    async fn show_presence(&self, users: &[Uuid], newcomer: Option<Uuid>) {
         for (user_id, status) in self.presence.visible_many(users).await {
             if status == PresenceStatus::Offline {
                 continue;
             }
-            let others: Vec<Uuid> = users.iter().copied().filter(|u| *u != user_id).collect();
+            let others: Vec<Uuid> = match newcomer {
+                Some(newcomer) if newcomer != user_id => vec![newcomer],
+                _ => users.iter().copied().filter(|u| *u != user_id).collect(),
+            };
             self.emit(
                 Audience::Users(others),
                 ServerEvent::PresenceUpdate(PresenceEvent { user_id, status }),

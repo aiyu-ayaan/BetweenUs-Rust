@@ -353,7 +353,7 @@ async fn factors_and_device_grants_flow(pool: PgPool) {
     assert_eq!(grant_req["public_key"], d2_pk);
 
     // Bus emitted VaultGrantRequest to Ada.
-    let dispatch = rx.recv().await.expect("bus event");
+    let dispatch = common::next_event(&mut rx).await;
     assert!(matches!(
         &dispatch.payload,
         Payload::Event(ServerEvent::VaultGrantRequest(ev))
@@ -580,7 +580,7 @@ async fn channel_key_directory_guild_epochs_gaps_and_authz(pool: PgPool) {
         .ok();
     assert_eq!(pub1, json!({"epoch": 1, "stored": 2}));
 
-    let dispatch = rx.recv().await.expect("channel_keys_update event");
+    let dispatch = common::next_event(&mut rx).await;
     assert!(matches!(
         &dispatch.payload,
         Payload::Event(ServerEvent::ChannelKeysUpdate(ev))

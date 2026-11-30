@@ -6,8 +6,10 @@
 use std::time::Duration;
 
 use bu_client::proto::auth::RegisterRequest;
-use bu_client::proto::chat::{Channel, CreateGuild, CreateInvite, Guild, HistoryQuery, Invite};
-use bu_client::proto::gateway::{ClientFrame, PresenceStatus};
+use bu_client::proto::chat::{
+    Channel, CreateDm, CreateGuild, CreateInvite, Guild, HistoryQuery, Invite,
+};
+use bu_client::proto::gateway::{ClientFrame, PresenceStatus, ServerEvent};
 use bu_client::proto::users::{
     CurrentUser, PutRelationship, RelationshipAction, RelationshipKind, UpdateProfile,
 };
@@ -173,12 +175,14 @@ async fn two_accounts_talk_end_to_end(pool: PgPool) {
     let got = bo.download_file(&body.attachments[0]).await.unwrap();
     assert!(got == data, "file arrived changed");
 
+    // A blocked account cannot send over the gateway either.
+    blocked_over_gateway(&base, &ada, &bo).await;
+
     // After a member leaves, the next message uses a new key they never get.
     let me = bo.me().await.unwrap().id;
     bo.delete(&format!("/api/guilds/{}/members/{me}", guild.id))
         .await
         .unwrap();
-    ada.require_new_epoch([general]);
     let after = ada.send_text(general, "bo is gone", None).await.unwrap();
     assert_eq!(after.message.epoch, Some(2));
     assert!(bo.open(&after.message).is_none());
@@ -264,5 +268,62 @@ async fn live_social(base: &str, ada: &Client, bo: &Client) {
     })
     .await
     .expect("social events arrived in time");
+    listened.unwrap();
+}
+
+async fn blocked_over_gateway(base: &str, ada: &Client, bo: &Client) {
+    let ada_id = ada.me().await.unwrap().id;
+    let bo_id = bo.me().await.unwrap().id;
+    let dm: Channel = ada
+        .post(
+            "/api/dms",
+            &CreateDm {
+                recipients: vec![bo_id],
+                name: None,
+            },
+        )
+        .await
+        .unwrap();
+    ada.send_text(dm.id, "before", None).await.unwrap();
+    bo.put(
+        &format!("/api/users/@me/relationships/{ada_id}"),
+        &PutRelationship {
+            kind: RelationshipAction::Block,
+        },
+    )
+    .await
+    .unwrap();
+
+    let url = gateway::url(base);
+    let (outbox, mut frames) = unbounded::<ClientFrame>();
+    let (events, mut received) = unbounded();
+    let listen = gateway::run(&url, ada.access_token().unwrap(), &mut frames, |event| {
+        let _ = events.unbounded_send(event);
+    });
+    let drive = async {
+        received.next().await.unwrap();
+        outbox
+            .unbounded_send(ClientFrame::SendMessage {
+                channel_id: dm.id,
+                content: r#"{"v":1,"epoch":1,"nonce":"AA","ct":"AA"}"#.into(),
+                attachments: Vec::new(),
+                reply_to: None,
+                nonce: None,
+            })
+            .unwrap();
+        loop {
+            match received.next().await.unwrap() {
+                ServerEvent::Error(error) => break assert_eq!(error.code, "blocked"),
+                ServerEvent::MessageCreate(_) => panic!("a blocked send went through"),
+                _ => {}
+            }
+        }
+        drop(outbox);
+    };
+    let (listened, ()) = tokio::time::timeout(Duration::from_secs(30), async {
+        futures::join!(listen, drive)
+    })
+    .await
+    .expect("gateway answered in time");
     listened.unwrap();
 }

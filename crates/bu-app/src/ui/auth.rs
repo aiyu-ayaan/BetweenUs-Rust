@@ -102,7 +102,9 @@ pub fn SignIn() -> Element {
     let oauth = move |provider: OAuthProvider| {
         let client = Client::new(&server.peek(), platform::session_store());
         app::remember_server(&server.peek());
-        let back = format!("{}/", platform::origin());
+        let nonce = uuid::Uuid::now_v7().simple().to_string();
+        platform::set_pref(platform::OAUTH_NONCE, Some(&nonce));
+        let back = format!("{}/?oauth={nonce}", platform::origin());
         platform::redirect(&client.oauth_start_url(provider, &back));
     };
 

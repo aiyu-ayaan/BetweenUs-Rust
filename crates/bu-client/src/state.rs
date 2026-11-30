@@ -28,8 +28,6 @@ pub enum Effect {
     SyncKeys(Uuid),
     /// Someone may now be missing keys of these channels.
     ShareKeys(Vec<Uuid>),
-    /// Someone left these channels: the next message needs a new key.
-    NewEpoch(Vec<Uuid>),
     /// The pins of this channel changed.
     LoadPins(Uuid),
 }
@@ -399,20 +397,9 @@ impl State {
             }
             ServerEvent::ChannelCreate(channel) => self.put_channel(*channel),
             ServerEvent::ChannelUpdate(channel) => {
-                // A group DM that lost a recipient needs a new key.
-                let shrank = channel.guild_id.is_none()
-                    && self.channel(channel.id).is_some_and(|old| {
-                        old.recipients
-                            .iter()
-                            .any(|u| channel.recipients.iter().all(|n| n.id != u.id))
-                    });
                 let id = channel.id;
                 self.put_channel(*channel);
-                return Some(if shrank {
-                    Effect::NewEpoch(vec![id])
-                } else {
-                    Effect::ShareKeys(vec![id])
-                });
+                return Some(Effect::ShareKeys(vec![id]));
             }
             ServerEvent::ChannelDelete(channel) => {
                 for guild in &mut self.guilds {
@@ -436,11 +423,6 @@ impl State {
             ServerEvent::MemberRemove(gone) => {
                 if let Some(list) = self.members.get_mut(&gone.guild_id) {
                     list.retain(|m| m.user.id != gone.user_id);
-                }
-                if Some(gone.user_id) != self.my_id() {
-                    return self
-                        .guild(gone.guild_id)
-                        .map(|g| Effect::NewEpoch(keyed(&g.channels)));
                 }
             }
             ServerEvent::RelationshipAdd(relationship) => {

@@ -12,12 +12,16 @@ pub mod receipts;
 use std::collections::HashMap;
 
 use bu_proto::chat::{Channel, ChannelKind, Guild, GuildWithChannels};
+use bu_proto::gateway::ServerEvent;
 use bu_proto::users::PublicUser;
 use chrono::{DateTime, Utc};
 use sqlx::{FromRow, PgExecutor};
 use utoipa_axum::router::OpenApiRouter;
 use uuid::Uuid;
 
+pub(crate) use messages::send_message_inner;
+
+use crate::bus::Audience;
 use crate::db::public_users;
 use crate::error::{ApiError, ApiResult};
 use crate::state::AppState;
@@ -204,6 +208,66 @@ pub(crate) async fn require_channel_access(
         ));
     }
     Ok(channel)
+}
+
+/// DMs that lost a recipient with their account: a group without an owner gets
+/// the longest-standing member, and everyone left sees the new list.
+pub(crate) async fn announce_departure(state: &AppState, channels: &[Uuid]) -> ApiResult<()> {
+    sqlx::query(
+        "UPDATE channels c SET owner_id = (
+             SELECT user_id FROM channel_recipients r WHERE r.channel_id = c.id
+             ORDER BY joined_at, user_id LIMIT 1)
+         WHERE c.id = ANY($1) AND c.kind = 'group_dm' AND c.owner_id IS NULL",
+    )
+    .bind(channels)
+    .execute(&state.db)
+    .await?;
+    let rows: Vec<ChannelRow> = sqlx::query_as(concat!(
+        "SELECT ",
+        channel_cols!(),
+        " FROM channels WHERE id = ANY($1)"
+    ))
+    .bind(channels)
+    .fetch_all(&state.db)
+    .await?;
+    for channel in hydrate_channels(&state.db, rows).await? {
+        state
+            .emit(
+                Audience::Channel(channel.id),
+                ServerEvent::ChannelUpdate(Box::new(channel)),
+            )
+            .await;
+    }
+    Ok(())
+}
+
+/// Refuses anything one side of a blocked DM would push to the other:
+/// messages, edits, reactions, pins, typing and call signaling.
+pub(crate) async fn refuse_blocked_dm(
+    db: &sqlx::PgPool,
+    channel_id: Uuid,
+    user_id: Uuid,
+) -> ApiResult<()> {
+    let blocked: bool = sqlx::query_scalar(
+        "SELECT EXISTS (
+             SELECT 1 FROM channels ch
+             JOIN channel_recipients c ON c.channel_id = ch.id
+             JOIN relationships r ON r.kind = 'blocked'
+              AND ((r.user_id = $2 AND r.target_id = c.user_id)
+                OR (r.user_id = c.user_id AND r.target_id = $2))
+             WHERE ch.id = $1 AND ch.kind = 'dm')",
+    )
+    .bind(channel_id)
+    .bind(user_id)
+    .fetch_one(db)
+    .await?;
+    if blocked {
+        return Err(ApiError::forbidden(
+            "blocked",
+            "you cannot send anything to this account",
+        ));
+    }
+    Ok(())
 }
 
 /// Hydrates a batch of channels, attaching `recipients` for DM / group DM channels in one query.

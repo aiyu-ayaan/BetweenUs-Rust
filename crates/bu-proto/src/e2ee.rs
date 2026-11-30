@@ -160,6 +160,10 @@ pub struct ChannelKeys {
     pub missing_recipients: Vec<Uuid>,
     /// Older epochs to share with `share_history` members, or stale wraps after a vault reset.
     pub gaps: Vec<KeyGap>,
+    /// Someone holding the current key is no longer a member: the next message
+    /// needs a new epoch.
+    #[serde(default)]
+    pub stale: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -175,6 +179,10 @@ pub struct PublishKeys {
     /// `current + 1` mints a new epoch; an existing epoch needs the caller to hold it.
     pub epoch: i32,
     pub wraps: Vec<NewWrap>,
+    /// This creates the epoch: refused (`409`) if someone else already did, so
+    /// two different keys never share one epoch.
+    #[serde(default)]
+    pub mint: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]

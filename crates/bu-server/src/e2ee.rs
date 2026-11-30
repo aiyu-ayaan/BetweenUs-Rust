@@ -1089,7 +1089,26 @@ async fn channel_keys(
         }
     };
 
+    // Worked out from the rows, so it holds however the member left and
+    // whether or not any client was online.
+    let stale: bool = sqlx::query_scalar(
+        "SELECT EXISTS (
+             SELECT 1 FROM channel_keys k
+             WHERE k.channel_id = $1 AND k.epoch = $2
+               AND NOT EXISTS (
+                   SELECT 1 FROM channels c JOIN members m ON m.guild_id = c.guild_id
+                   WHERE c.id = $1 AND m.user_id = k.recipient_id)
+               AND NOT EXISTS (
+                   SELECT 1 FROM channel_recipients r
+                   WHERE r.channel_id = $1 AND r.user_id = k.recipient_id))",
+    )
+    .bind(channel_id)
+    .bind(channel.key_epoch)
+    .fetch_one(&state.db)
+    .await?;
+
     Ok(Json(ChannelKeys {
+        stale,
         channel_id,
         current_epoch: channel.key_epoch,
         wraps: wrap_rows
@@ -1175,6 +1194,13 @@ async fn publish_keys(
         return Err(ApiError::forbidden(
             "not_channel_member",
             "not a member of this channel",
+        ));
+    }
+
+    if req.mint && req.epoch != channel.key_epoch + 1 {
+        return Err(ApiError::conflict(
+            "invalid_epoch",
+            "this epoch was already created",
         ));
     }
 

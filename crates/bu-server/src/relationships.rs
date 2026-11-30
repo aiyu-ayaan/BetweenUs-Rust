@@ -1,5 +1,6 @@
 //! Friends and blocks (PROTOCOL.md §2). One row per direction: `(me, them)` is
-//! what I see. A block is never visible to the account it blocks.
+//! what I see. A block is never listed or announced to the account it blocks;
+//! sending into their DM is refused.
 
 use axum::Json;
 use axum::extract::{Path, State};
@@ -65,11 +66,13 @@ async fn put_relationship(
     Path(target): Path<Uuid>,
     Json(req): Json<PutRelationship>,
 ) -> ApiResult<Json<Relationship>> {
-    let exists: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM users WHERE id = $1)")
+    let disabled: bool = sqlx::query_scalar("SELECT disabled FROM users WHERE id = $1")
         .bind(target)
-        .fetch_one(&state.db)
-        .await?;
-    if !exists {
+        .fetch_optional(&state.db)
+        .await?
+        .ok_or_else(|| ApiError::not_found("user"))?;
+    // A disabled account can still be blocked, not befriended.
+    if disabled && req.kind == RelationshipAction::Friend {
         return Err(ApiError::not_found("user"));
     }
     match req.kind {

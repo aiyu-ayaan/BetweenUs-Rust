@@ -1,7 +1,7 @@
 //! Client-to-server gateway frame handlers: presence, typing, send_message, ack,
 //! P2P call signaling relay (`signal`), and voice state.
 
-use bu_proto::chat::{Envelope, Message, MessageKind, ReadState};
+use bu_proto::chat::{ReadState, SendMessage};
 use bu_proto::gateway::{
     GatewayError, Presence, PresenceStatus, ServerEvent, SignalEvent, TypingStart, VoiceState,
 };
@@ -10,12 +10,10 @@ use sqlx::FromRow;
 use uuid::Uuid;
 
 use crate::bus::{Audience, related_users};
+use crate::chat::{refuse_blocked_dm, send_message_inner};
 use crate::db::UserRow;
 use crate::state::AppState;
 
-const MAX_ENVELOPE_CHARS: usize = 32_000;
-const MAX_ATTACHMENTS: usize = 10;
-const MAX_NONCE_LEN: usize = 128;
 const MAX_SIGNAL_PAYLOAD_BYTES: usize = 64 * 1024;
 
 fn gw_err(code: &str, message: impl Into<String>, nonce: Option<String>) -> ServerEvent {
@@ -29,7 +27,6 @@ fn gw_err(code: &str, message: impl Into<String>, nonce: Option<String>) -> Serv
 #[derive(FromRow)]
 struct ChannelAccess {
     kind: String,
-    key_epoch: i32,
 }
 
 /// Checks if `user_id` is a member of `channel_id` (guild member or DM recipient).
@@ -39,7 +36,7 @@ async fn channel_access(
     user_id: Uuid,
 ) -> sqlx::Result<Option<ChannelAccess>> {
     sqlx::query_as(
-        "SELECT c.kind, c.key_epoch
+        "SELECT c.kind
          FROM channels c
          WHERE c.id = $1
            AND (
@@ -117,6 +114,9 @@ pub async fn typing(state: &AppState, user_id: Uuid, channel_id: Uuid) -> Option
         }
     };
     let _ = access;
+    if let Err(err) = refuse_blocked_dm(&state.db, channel_id, user_id).await {
+        return Some(gw_err(err.code, err.message, None));
+    }
 
     state
         .emit(
@@ -140,210 +140,24 @@ pub async fn send_message(
     reply_to: Option<Uuid>,
     nonce: Option<String>,
 ) -> Option<ServerEvent> {
-    if let Some(ref n) = nonce
-        && n.len() > MAX_NONCE_LEN
-    {
-        return Some(gw_err(
-            "invalid_field",
-            "nonce must be at most 128 characters",
-            nonce,
-        ));
-    }
-
-    if content.is_empty() || content.chars().count() > MAX_ENVELOPE_CHARS {
-        return Some(gw_err(
-            "invalid_envelope",
-            "message content must be a ciphertext envelope of at most 32000 characters",
-            nonce,
-        ));
-    }
-
-    let envelope: Envelope = match serde_json::from_str(&content) {
-        Ok(e) => e,
-        Err(_) => {
-            return Some(gw_err(
-                "invalid_envelope",
-                "message content must be a valid ciphertext envelope JSON",
-                nonce,
-            ));
-        }
-    };
-    if envelope.v != 1 || envelope.epoch < 1 || envelope.nonce.is_empty() || envelope.ct.is_empty()
-    {
-        return Some(gw_err(
-            "invalid_envelope",
-            "envelope requires v=1, epoch>=1, non-empty nonce and ct",
-            nonce,
-        ));
-    }
-
-    if attachments.len() > MAX_ATTACHMENTS {
-        return Some(gw_err(
-            "too_many_attachments",
-            "at most 10 attachments per message",
-            nonce,
-        ));
-    }
-
-    let access = match channel_access(state, channel_id, user.id).await {
-        Ok(Some(a)) if a.kind != "category" => a,
-        Ok(_) => return Some(gw_err("forbidden", "not a member of this channel", nonce)),
-        Err(err) => {
-            tracing::error!(error = %err, "send_message: channel lookup failed");
-            return Some(gw_err("internal", "internal server error", nonce));
-        }
-    };
-
-    if access.key_epoch <= 0 || envelope.epoch != access.key_epoch {
-        return Some(gw_err(
-            "stale_epoch",
-            "message epoch does not match channel current key epoch",
-            nonce,
-        ));
-    }
-
-    if !attachments.is_empty() {
-        let mut unique = attachments.clone();
-        unique.sort_unstable();
-        unique.dedup();
-        if unique.len() != attachments.len() {
-            return Some(gw_err(
-                "invalid_attachment",
-                "duplicate attachment ids",
-                nonce,
-            ));
-        }
-        let valid_count: i64 = match sqlx::query_scalar(
-            "SELECT count(*) FROM attachments
-             WHERE id = ANY($1) AND uploader_id = $2 AND complete = true
-               AND message_id IS NULL AND purpose = 'attachment'",
-        )
-        .bind(&attachments)
-        .bind(user.id)
-        .fetch_one(&state.db)
-        .await
-        {
-            Ok(c) => c,
-            Err(err) => {
-                tracing::error!(error = %err, "send_message: attachment check failed");
-                return Some(gw_err("internal", "internal server error", nonce));
-            }
-        };
-        if valid_count != attachments.len() as i64 {
-            return Some(gw_err(
-                "invalid_attachment",
-                "attachments must be completed uploads owned by you and not yet attached",
-                nonce,
-            ));
-        }
-    }
-
-    if let Some(reply_id) = reply_to {
-        let exists: bool = match sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM messages WHERE id = $1 AND channel_id = $2)",
-        )
-        .bind(reply_id)
-        .bind(channel_id)
-        .fetch_one(&state.db)
-        .await
-        {
-            Ok(e) => e,
-            Err(err) => {
-                tracing::error!(error = %err, "send_message: reply_to check failed");
-                return Some(gw_err("internal", "internal server error", nonce));
-            }
-        };
-        if !exists {
-            return Some(gw_err(
-                "not_found",
-                "reply_to message not found in this channel",
-                nonce,
-            ));
-        }
-    }
-
-    let msg_id = Uuid::now_v7();
-    let mut tx = match state.db.begin().await {
-        Ok(t) => t,
-        Err(err) => {
-            tracing::error!(error = %err, "send_message: begin tx failed");
-            return Some(gw_err("internal", "internal server error", nonce));
-        }
-    };
-
-    let created_at: DateTime<Utc> = match sqlx::query_scalar(
-        "INSERT INTO messages (id, channel_id, author_id, kind, content, epoch, reply_to)
-         VALUES ($1, $2, $3, 'user', $4, $5, $6)
-         RETURNING created_at",
-    )
-    .bind(msg_id)
-    .bind(channel_id)
-    .bind(user.id)
-    .bind(&content)
-    .bind(envelope.epoch)
-    .bind(reply_to)
-    .fetch_one(&mut *tx)
-    .await
-    {
-        Ok(ts) => ts,
-        Err(err) => {
-            tracing::error!(error = %err, "send_message: insert failed");
-            return Some(gw_err("internal", "internal server error", nonce));
-        }
-    };
-
-    if !attachments.is_empty()
-        && let Err(err) = sqlx::query(
-            "UPDATE attachments SET message_id = $1 WHERE id = ANY($2) AND uploader_id = $3",
-        )
-        .bind(msg_id)
-        .bind(&attachments)
-        .bind(user.id)
-        .execute(&mut *tx)
-        .await
-    {
-        tracing::error!(error = %err, "send_message: link attachments failed");
-        return Some(gw_err("internal", "internal server error", nonce));
-    }
-
-    if let Err(err) = sqlx::query("UPDATE channels SET last_message_id = $1 WHERE id = $2")
-        .bind(msg_id)
-        .bind(channel_id)
-        .execute(&mut *tx)
-        .await
-    {
-        tracing::error!(error = %err, "send_message: update last_message_id failed");
-        return Some(gw_err("internal", "internal server error", nonce));
-    }
-
-    if let Err(err) = tx.commit().await {
-        tracing::error!(error = %err, "send_message: commit failed");
-        return Some(gw_err("internal", "internal server error", nonce));
-    }
-
-    let message = Message {
-        id: msg_id,
-        channel_id,
-        author: Some(user.public()),
-        kind: MessageKind::User,
+    // The REST handler's checks, so the two ways in cannot drift apart.
+    let request = SendMessage {
         content,
-        epoch: Some(envelope.epoch),
         attachments,
         reply_to,
-        reactions: Vec::new(),
-        pinned: false,
-        edited_at: None,
-        created_at,
-        nonce,
+        nonce: nonce.clone(),
     };
-
-    state
-        .emit(
-            Audience::Channel(channel_id),
-            ServerEvent::MessageCreate(Box::new(message)),
-        )
-        .await;
-    None
+    match send_message_inner(state, user, channel_id, request).await {
+        Ok(_) => None,
+        Err(err) => {
+            let code = match err.code {
+                "epoch_mismatch" => "stale_epoch",
+                "not_member" => "forbidden",
+                other => other,
+            };
+            Some(gw_err(code, err.message, nonce))
+        }
+    }
 }
 
 pub async fn ack(
@@ -466,6 +280,10 @@ pub async fn signal(
         }
     }
 
+    if let Err(err) = refuse_blocked_dm(&state.db, channel_id, from_user).await {
+        return Some(gw_err(err.code, err.message, None));
+    }
+
     let audience = match to_device {
         Some(device) => Audience::Device {
             user: to_user,
@@ -506,6 +324,9 @@ pub async fn voice_state(
                 tracing::error!(error = %err, "voice_state: channel lookup failed");
                 return Some(gw_err("internal", "internal server error", None));
             }
+        }
+        if let Err(err) = refuse_blocked_dm(&state.db, cid, user_id).await {
+            return Some(gw_err(err.code, err.message, None));
         }
     }
 

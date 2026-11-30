@@ -68,6 +68,9 @@ pub struct App {
     pub outbox: Signal<Option<UnboundedSender<ClientFrame>>>,
     /// Channels whose history was fetched, and whether older pages remain.
     pub history: Signal<HashMap<Uuid, bool>>,
+    /// In-memory addresses of previewed pictures, by blob id.
+    // shortcut: kept until sign-out; evict the oldest if memory shows up.
+    pub previews: Signal<HashMap<Uuid, String>>,
     /// Unsent text per channel.
     pub drafts: Signal<HashMap<Uuid, String>>,
     /// The slide-in navigation on narrow screens.
@@ -89,6 +92,7 @@ pub fn use_app_provider() -> App {
         connected: use_signal(|| false),
         outbox: use_signal(|| None),
         history: use_signal(HashMap::new),
+        previews: use_signal(HashMap::new),
         drafts: use_signal(HashMap::new),
         drawer: use_signal(|| false),
         status: use_signal(|| PresenceStatus::Online),
@@ -163,6 +167,10 @@ impl App {
         self.modal.set(None);
         self.settings.set(false);
         self.history.set(HashMap::new());
+        for url in self.previews.peek().values() {
+            platform::revoke_url(url);
+        }
+        self.previews.set(HashMap::new());
         self.drafts.set(HashMap::new());
         self.connected.set(false);
     }
@@ -267,9 +275,6 @@ fn handle_effect(mut app: App, client: Client, effect: Effect) {
                 }
             });
         }
-        // shortcut: only clients online at the time know a member left; the
-        // server should flag channels whose key outlived a member.
-        Effect::NewEpoch(channels) => client.require_new_epoch(channels),
         Effect::LoadPins(channel_id) => {
             let shown = {
                 let state = app.state.peek();

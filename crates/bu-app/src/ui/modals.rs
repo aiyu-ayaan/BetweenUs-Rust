@@ -668,13 +668,6 @@ fn ConfirmDialog(confirm: Confirm, onclose: EventHandler<()>) -> Element {
                             Confirm::DeleteChannel(channel) => format!("/api/channels/{channel}"),
                             Confirm::Kick { guild, user, .. } => format!("/api/guilds/{guild}/members/{user}"),
                         };
-                        // The next message here must use a key they never get.
-                        if let Confirm::Kick { guild, .. } = &confirm {
-                            let channels: Vec<Uuid> = app.state.peek().guild(*guild)
-                                .map(|g| g.channels.iter().map(|c| c.id).collect())
-                                .unwrap_or_default();
-                            client.require_new_epoch(channels);
-                        }
                         app.modal.set(None);
                         app.run(async move { client.act(Method::DELETE, &path, None).await });
                     },

@@ -160,7 +160,12 @@ history the same way: through the escrow door.
   member cannot open.
 - Member removed or kicked: the next sender mints epoch `n + 1` for the
   remaining members (forward secrecy against the removed member for new
-  messages only).
+  messages only). `GET /api/e2ee/keys/{channel}` reports `stale: true` while a
+  wrap of the current epoch belongs to someone who is no longer a member, so
+  this holds whether or not any client saw the removal. An account deleted
+  outright takes its wraps with it and does not mark the channel.
+- A mint is published with `mint: true`, which the server refuses (`409`) if
+  that epoch already exists, so two different keys never share an epoch.
 - New members read from their join epoch onward. An owner may set
   `share_history` on a guild member; then members who hold old epochs wrap them
   for the newcomer when they next open the channel.

@@ -68,7 +68,9 @@ unique; every write path lower-cases what was typed.
 Relationships are one row per direction, so each account sees only its own
 side. A request to an account that blocked you answers `404`, the same as an
 unknown name. Blocking removes the friendship, hides the blocker from search,
-and refuses new messages in their DM (`403 blocked`).
+and closes their DM in both directions: messages, edits, reactions, pins,
+typing, voice state and call signaling are refused (`403 blocked`), over REST
+and the gateway alike.
 
 ### api
 
@@ -107,7 +109,7 @@ server never sees a channel key; it sees the master key only through escrow.
 | GET/POST | `/api/e2ee/vault/grants` | pending device requests / ask another device to grant this one |
 | GET | `/api/e2ee/recipients?channel_id=` | member accounts and their current identity public keys |
 | GET | `/api/e2ee/keys/{channel}` | wraps for this account, current epoch, `missing_recipients`, `gaps` |
-| POST | `/api/e2ee/keys` | publish wraps `{channel_id, epoch, wraps: [{user_id, generation, ciphertext}]}` |
+| POST | `/api/e2ee/keys` | publish wraps `{channel_id, epoch, mint, wraps: [{user_id, generation, ciphertext}]}`; `mint` is refused if the epoch exists |
 
 ### messages
 
@@ -246,8 +248,9 @@ Server → client (`t`):
 | `devices_update` | a device of yours signed in or out: reload `/api/devices` |
 | `signal` | `from_user`, `from_device`, `call_id`, `payload` |
 | `error` | `{code, message, nonce}` for a failed op |
-| `resync` | client fell behind; refetch over REST |
+| `resync` | client fell behind; it reconnects and gets a fresh `ready` |
 
+`send_message` runs the same checks as `POST .../messages`.
 `send_message` answers with the same `message_create` every member gets; the
 sender matches it by `nonce`.
 

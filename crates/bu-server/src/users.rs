@@ -216,7 +216,21 @@ pub(crate) async fn announce_account(state: &AppState, id: Uuid) -> ApiResult<()
 /// Deletes an account and everything that cascades from it, and tells everyone
 /// who could see it.
 pub(crate) async fn delete_account(state: &AppState, id: Uuid) -> ApiResult<()> {
-    let related = crate::bus::related_users(&state.db, id).await?;
+    let mut related = crate::bus::related_users(&state.db, id).await?;
+    // Everyone who lists this account: pending requests and blocks too.
+    let listed_by: Vec<Uuid> =
+        sqlx::query_scalar("SELECT user_id FROM relationships WHERE target_id = $1")
+            .bind(id)
+            .fetch_all(&state.db)
+            .await?;
+    related.extend(listed_by);
+    related.sort_unstable();
+    related.dedup();
+    let conversations: Vec<Uuid> =
+        sqlx::query_scalar("SELECT channel_id FROM channel_recipients WHERE user_id = $1")
+            .bind(id)
+            .fetch_all(&state.db)
+            .await?;
     // Read before the cascade removes the rows that name the audiences.
     let memberships: Vec<(Uuid, bool, Vec<Uuid>)> = sqlx::query_as(
         "SELECT g.id, g.owner_id = $1,
@@ -226,14 +240,16 @@ pub(crate) async fn delete_account(state: &AppState, id: Uuid) -> ApiResult<()> 
     .bind(id)
     .fetch_all(&state.db)
     .await?;
-    state
-        .bus
-        .publish(&state.db, Audience::User(id), Payload::Disconnect)
-        .await;
     sqlx::query("DELETE FROM users WHERE id = $1")
         .bind(id)
         .execute(&state.db)
         .await?;
+    // After the delete, so a reconnect in between cannot authenticate.
+    state
+        .bus
+        .publish(&state.db, Audience::User(id), Payload::Disconnect)
+        .await;
+    crate::chat::announce_departure(state, &conversations).await?;
     for (guild_id, owned, members) in memberships {
         let event = if owned {
             ServerEvent::GuildDelete(GuildRef { id: guild_id })

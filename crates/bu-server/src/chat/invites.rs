@@ -252,7 +252,7 @@ async fn accept_invite(
                 .bind(guild.id)
                 .fetch_all(&state.db)
                 .await?;
-        state.introduce(&members).await;
+        state.introduce_newcomer(auth.id(), &members).await;
     }
 
     Ok(Json(guild))

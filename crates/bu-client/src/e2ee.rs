@@ -23,9 +23,10 @@ pub(crate) struct Keys {
     master: Key,
     ring: Keyring,
     channels: HashMap<(Uuid, i32), Key>,
-    /// Channels whose next message needs a new epoch (a member left).
-    rotate: HashSet<Uuid>,
 }
+
+/// Files are held whole in memory while sealed or opened.
+pub const MAX_FILE_BYTES: u64 = 100 * 1024 * 1024;
 
 /// How often a send retries when another client changes the epoch under it.
 const ATTEMPTS: usize = 3;
@@ -115,7 +116,6 @@ impl Client {
             master,
             ring,
             channels: HashMap::new(),
-            rotate: HashSet::new(),
         });
     }
 
@@ -137,17 +137,19 @@ impl Client {
             .cloned()
     }
 
-    /// Marks channels whose membership shrank: the next send mints a new epoch.
-    pub fn require_new_epoch(&self, channels: impl IntoIterator<Item = Uuid>) {
-        if let Some(keys) = self.keys().as_mut() {
-            keys.rotate.extend(channels);
-        }
-    }
-
     /// Reads the key directory of a channel and unwraps every key addressed to
     /// this account.
     pub async fn sync_keys(&self, channel_id: Uuid) -> Result<ChannelKeys> {
         let directory: ChannelKeys = self.get(&format!("/api/e2ee/keys/{channel_id}")).await?;
+        let rotated_elsewhere = self.keys().as_ref().is_some_and(|keys| {
+            directory
+                .wraps
+                .iter()
+                .any(|w| keys.ring.get(w.generation).is_none())
+        });
+        if rotated_elsewhere {
+            self.reload_ring().await?;
+        }
         if let Some(keys) = self.keys().as_mut() {
             for wrap in &directory.wraps {
                 let Some(secret) = keys.ring.get(wrap.generation) else {
@@ -169,6 +171,15 @@ impl Client {
         Ok(directory)
     }
 
+    /// Another device added an identity generation: read the keyring again.
+    async fn reload_ring(&self) -> Result<()> {
+        let vault: Vault = self.get("/api/e2ee/vault").await?;
+        if let Some(keys) = self.keys().as_mut() {
+            keys.ring = Keyring::open(&keys.master, &vault.keyring_ct)?;
+        }
+        Ok(())
+    }
+
     async fn recipients(&self, channel_id: Uuid) -> Result<Vec<Recipient>> {
         self.get(&format!("/api/e2ee/recipients?channel_id={channel_id}"))
             .await
@@ -180,6 +191,7 @@ impl Client {
         epoch: i32,
         key: &Key,
         recipients: &[&Recipient],
+        mint: bool,
     ) -> Result<()> {
         let mut wraps = Vec::with_capacity(recipients.len());
         for recipient in recipients {
@@ -209,6 +221,7 @@ impl Client {
             channel_id,
             epoch,
             wraps,
+            mint,
         };
         let _: PublishKeysResult = self.post("/api/e2ee/keys", &body).await?;
         Ok(())
@@ -245,7 +258,7 @@ impl Client {
                 .iter()
                 .filter(|r| users.contains(&r.user_id))
                 .collect();
-            self.publish(directory.channel_id, epoch, &key, &targets)
+            self.publish(directory.channel_id, epoch, &key, &targets, false)
                 .await?;
         }
         Ok(())
@@ -257,34 +270,20 @@ impl Client {
     async fn sending_key(&self, channel_id: Uuid) -> Result<(i32, Key)> {
         for _ in 0..ATTEMPTS {
             let directory = self.sync_keys(channel_id).await?;
-            let rotate = self
-                .keys()
-                .as_ref()
-                .is_some_and(|k| k.rotate.contains(&channel_id));
             let current = directory.current_epoch;
-            if current > 0 && !rotate {
+            if current > 0 && !directory.stale {
                 let key = self.held(channel_id, current).ok_or(Error::NoChannelKey)?;
                 self.cover(&directory).await?;
                 return Ok((current, key));
             }
-            let epoch = current + 1;
-            let key = new_key();
             let recipients = self.recipients(channel_id).await?;
+            let targets: Vec<&Recipient> = recipients.iter().collect();
             match self
-                .publish(
-                    channel_id,
-                    epoch,
-                    &key,
-                    &recipients.iter().collect::<Vec<_>>(),
-                )
+                .publish(channel_id, current + 1, &new_key(), &targets, true)
                 .await
             {
                 // The next round reads the stored key back and returns it.
-                Ok(()) => {
-                    if let Some(keys) = self.keys().as_mut() {
-                        keys.rotate.remove(&channel_id);
-                    }
-                }
+                Ok(()) => {}
                 // Someone else minted this epoch first: read theirs.
                 Err(Error::Api {
                     status: 403 | 409, ..
@@ -387,8 +386,14 @@ impl Client {
     // shortcut: holds the whole file in memory; use Range requests per chunk
     // when large files matter.
     pub async fn download_file(&self, file: &FileRef) -> Result<Vec<u8>> {
+        if file.size > MAX_FILE_BYTES {
+            return Err(bu_crypto::Error::TooLarge.into());
+        }
         let sealed = self
-            .get_bytes(&format!("/api/media/{}", file.blob_id))
+            .get_bytes(
+                &format!("/api/media/{}", file.blob_id),
+                sealed_size(file.size),
+            )
             .await?;
         let mut opener = FileOpener::new(file)?;
         let mut plain = Vec::with_capacity(sealed.len());

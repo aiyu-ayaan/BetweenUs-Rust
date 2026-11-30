@@ -20,7 +20,7 @@ use uuid::Uuid;
 
 use crate::auth::AuthUser;
 use crate::bus::Audience;
-use crate::chat::{guild_by_id, require_channel_access};
+use crate::chat::{guild_by_id, refuse_blocked_dm, require_channel_access};
 use crate::crypto::unb64;
 use crate::db::{UserRow, public_users};
 use crate::error::{ApiError, ApiResult, text};
@@ -282,26 +282,7 @@ pub async fn send_message_inner(
         ));
     }
 
-    if channel.parsed_kind()? == ChannelKind::Dm {
-        let blocked: bool = sqlx::query_scalar(
-            "SELECT EXISTS (
-                 SELECT 1 FROM channel_recipients c
-                 JOIN relationships r ON r.kind = 'blocked'
-                  AND ((r.user_id = $2 AND r.target_id = c.user_id)
-                    OR (r.user_id = c.user_id AND r.target_id = $2))
-                 WHERE c.channel_id = $1)",
-        )
-        .bind(channel_id)
-        .bind(user.id)
-        .fetch_one(&state.db)
-        .await?;
-        if blocked {
-            return Err(ApiError::forbidden(
-                "blocked",
-                "you cannot send messages to this account",
-            ));
-        }
-    }
+    refuse_blocked_dm(&state.db, channel_id, user.id).await?;
 
     let env = validate_envelope(&req.content)?;
     if env.epoch != channel.key_epoch {
@@ -448,6 +429,7 @@ async fn edit_message(
     Json(req): Json<EditMessage>,
 ) -> ApiResult<Json<Message>> {
     let channel = require_channel_access(&state.db, channel_id, auth.id()).await?;
+    refuse_blocked_dm(&state.db, channel_id, auth.id()).await?;
     let existing: MessageRow = sqlx::query_as(concat!(
         "SELECT ",
         message_cols!(),
@@ -582,6 +564,7 @@ async fn add_reaction(
     Path((channel_id, mid, emoji)): Path<(Uuid, Uuid, String)>,
 ) -> ApiResult<StatusCode> {
     require_channel_access(&state.db, channel_id, auth.id()).await?;
+    refuse_blocked_dm(&state.db, channel_id, auth.id()).await?;
     ensure_message_in_channel(&state.db, channel_id, mid).await?;
     let emoji = text("emoji", &emoji, 1, 64)?;
 
@@ -680,6 +663,7 @@ async fn pin_message(
     Path((channel_id, mid)): Path<(Uuid, Uuid)>,
 ) -> ApiResult<StatusCode> {
     require_channel_access(&state.db, channel_id, auth.id()).await?;
+    refuse_blocked_dm(&state.db, channel_id, auth.id()).await?;
     ensure_message_in_channel(&state.db, channel_id, mid).await?;
 
     let res = sqlx::query(

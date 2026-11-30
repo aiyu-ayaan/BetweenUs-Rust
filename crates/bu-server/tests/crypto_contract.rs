@@ -97,10 +97,25 @@ async fn real_client_crypto_is_accepted_by_the_server(pool: PgPool) {
     .await
     .ok();
 
+    // Someone else minting the same epoch is told so, not merged into it.
+    app.post(
+        "/api/e2ee/keys",
+        token,
+        json!({
+            "channel_id": channel_id,
+            "epoch": 1,
+            "mint": true,
+            "wraps": [{"user_id": user_id, "generation": generation, "ciphertext": wrap}],
+        }),
+    )
+    .await
+    .status(409);
+
     let keys = app
         .get(&format!("/api/e2ee/keys/{channel_id}"), token)
         .await
         .ok();
+    assert_eq!(keys["stale"], false);
     let row = &keys["wraps"][0];
     let secret = reopened
         .get(row["generation"].as_i64().unwrap().try_into().unwrap())

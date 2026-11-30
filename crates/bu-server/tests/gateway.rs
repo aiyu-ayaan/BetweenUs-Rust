@@ -15,6 +15,12 @@ use uuid::Uuid;
 
 type WsStream = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
+/// A well-formed ciphertext envelope; the server cannot tell it is empty.
+fn envelope(epoch: i32) -> String {
+    json!({"v": 1, "epoch": epoch, "nonce": "A".repeat(32), "ct": "AAAAAAAAAAAAAAAAAAAAAA=="})
+        .to_string()
+}
+
 async fn connect_ws(addr: SocketAddr) -> WsStream {
     let url = format!("ws://{addr}/api/gateway");
     let (ws, _) = connect_async(&url).await.expect("connect ws");
@@ -320,7 +326,7 @@ async fn typing_send_message_and_ack(pool: PgPool) {
     assert_eq!(err["d"]["code"], "forbidden");
 
     // SendMessage with stale epoch is rejected and echoes nonce.
-    let stale_env = json!({"v": 1, "epoch": 2, "nonce": "abc", "ct": "def"}).to_string();
+    let stale_env = envelope(2);
     send_json(
         &mut ws_ada,
         json!({
@@ -338,7 +344,7 @@ async fn typing_send_message_and_ack(pool: PgPool) {
     assert_eq!(err["d"]["nonce"], "bad-epoch");
 
     // SendMessage with valid current epoch fans out to channel members.
-    let valid_env = json!({"v": 1, "epoch": 1, "nonce": "bm9uY2U=", "ct": "Y2lwaGVy"}).to_string();
+    let valid_env = envelope(1);
     send_json(
         &mut ws_ada,
         json!({

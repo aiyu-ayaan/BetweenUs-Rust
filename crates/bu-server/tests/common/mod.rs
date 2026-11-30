@@ -13,6 +13,26 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 use tower::ServiceExt;
 
+/// The next dispatch that is not a sign-in notice, which registering a test
+/// user may still be delivering.
+pub async fn next_event(
+    rx: &mut tokio::sync::broadcast::Receiver<std::sync::Arc<bu_server::bus::Dispatch>>,
+) -> std::sync::Arc<bu_server::bus::Dispatch> {
+    tokio::time::timeout(std::time::Duration::from_secs(2), async {
+        loop {
+            let event = rx.recv().await.expect("bus event");
+            if !matches!(
+                event.payload,
+                bu_server::bus::Payload::Event(bu_proto::gateway::ServerEvent::DevicesUpdate)
+            ) {
+                break event;
+            }
+        }
+    })
+    .await
+    .expect("bus event in time")
+}
+
 pub struct TestApp {
     pub router: Router,
     pub state: AppState,

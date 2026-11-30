@@ -47,20 +47,32 @@ mod imp {
             .unwrap_or_default()
     }
 
+    /// Set before leaving for the provider; the redirect must bring it back.
+    pub const OAUTH_NONCE: &str = "bu.oauth";
+
     /// The `?code=` or `?error=` an OAuth redirect left, removed from the
-    /// address bar so a reload or a shared link does not carry it.
+    /// address bar so a reload or a shared link does not carry it. A code from
+    /// a sign-in this browser did not start is refused: it could be a link
+    /// that signs you into someone else's account.
     pub fn take_oauth_result() -> Option<Result<String, String>> {
         let window = win()?;
         let search = window.location().search().ok()?;
         let mut result = None;
+        let mut returned = None;
         for pair in search.trim_start_matches('?').split('&') {
             match pair.split_once('=') {
                 Some(("code", code)) => result = Some(Ok(code.to_owned())),
                 Some(("error", error)) => result = Some(Err(error.to_owned())),
+                Some(("oauth", nonce)) => returned = Some(nonce.to_owned()),
                 _ => {}
             }
         }
         if result.is_some() {
+            let expected = pref(OAUTH_NONCE);
+            set_pref(OAUTH_NONCE, None);
+            if expected.is_none() || expected != returned {
+                result = Some(Err("not_started_here".to_owned()));
+            }
             let path = window.location().pathname().ok()?;
             let _ = window
                 .history()
@@ -129,6 +141,8 @@ mod imp {
         "http://localhost:8080".into()
     }
 
+    pub const OAUTH_NONCE: &str = "bu.oauth";
+
     pub fn take_oauth_result() -> Option<Result<String, String>> {
         None
     }
@@ -149,8 +163,8 @@ mod imp {
 }
 
 pub use imp::{
-    DEVICE_NAME, OAUTH, object_url, origin, pref, redirect, revoke_url, save_file, set_pref,
-    take_oauth_result,
+    DEVICE_NAME, OAUTH, OAUTH_NONCE, object_url, origin, pref, redirect, revoke_url, save_file,
+    set_pref, take_oauth_result,
 };
 
 pub fn session_store() -> SessionStore {

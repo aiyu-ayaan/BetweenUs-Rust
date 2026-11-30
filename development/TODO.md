@@ -58,6 +58,35 @@ Design docs: [docs/](docs/). Start with [ARCHITECTURE.md](docs/ARCHITECTURE.md).
 - [x] Admin panel screens (sign-in providers, domains, users)
 - [ ] Desktop build (keychain session, OAuth loopback)
 
+## Parity with the earlier BetweenUs
+
+Features of the earlier project that are not here yet.
+
+Server already supports it, app does not:
+
+- [ ] Group DM add and remove people; invite list and revoke; server icon, nickname, ownership transfer
+- [ ] Avatars (upload and show); account search outside "Add friend"
+
+Missing, fits end-to-end encryption:
+
+- [ ] Markdown formatting, mention highlighting, full emoji picker
+- [ ] Client-side message search, quick switcher, forward
+- [ ] Edit history, clear chats, disappearing and scheduled messages
+- [ ] Threads, channel reorder, custom emoji, roles and permissions
+- [ ] Notification preferences and push
+- [ ] Forgot password (needs SMTP, #23)
+
+Needs an owner decision, conflicts with a fixed decision or widens what the
+server sees:
+
+- Webhooks (an outside sender has no channel key)
+- Server-side link previews (the server would learn every link)
+- Mention notifications and poll votes (new visible metadata)
+- Private channels with their own member list (changes who gets channel keys)
+
+Later phases: calls and ringing, screen share, remote desktop, games,
+listen together, moments.
+
 ## Phase 4 — P2P media (#20)
 
 - [ ] Signaling over `signal` gateway frames, `fp_mac` fingerprint check

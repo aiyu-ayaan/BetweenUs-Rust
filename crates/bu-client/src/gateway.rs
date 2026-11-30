@@ -16,6 +16,7 @@ type In = Pin<Box<dyn Stream<Item = String>>>;
 
 #[cfg(not(target_arch = "wasm32"))]
 mod platform {
+    use std::future::Future;
     use std::time::Duration;
 
     use futures::{SinkExt, StreamExt, future};
@@ -46,10 +47,15 @@ mod platform {
     pub async fn sleep(duration: Duration) {
         tokio::time::sleep(duration).await;
     }
+
+    pub fn detach(task: impl Future<Output = ()> + Send + 'static) {
+        tokio::spawn(task);
+    }
 }
 
 #[cfg(target_arch = "wasm32")]
 mod platform {
+    use std::future::Future;
     use std::time::Duration;
 
     use futures::{SinkExt, StreamExt, future};
@@ -79,8 +85,13 @@ mod platform {
     pub async fn sleep(duration: Duration) {
         gloo_timers::future::sleep(duration).await;
     }
+
+    pub fn detach(task: impl Future<Output = ()> + 'static) {
+        wasm_bindgen_futures::spawn_local(task);
+    }
 }
 
+pub(crate) use platform::detach;
 /// Timer that works natively and in the browser.
 pub use platform::sleep;
 
@@ -125,7 +136,12 @@ pub async fn run(
                 // An event this build does not know is skipped, not fatal.
                 if let Ok(frame) = serde_json::from_str::<ServerFrame>(&text) {
                     seq = Some(frame.s);
+                    let behind = matches!(frame.event, ServerEvent::Resync);
                     on_event(frame.event);
+                    // Events were dropped: only a fresh `ready` recovers them.
+                    if behind {
+                        return Err(Error::Network("fell behind, reconnecting".into()));
+                    }
                 }
             }
             frame = outbox.next() => match frame {
