@@ -9,48 +9,51 @@ Design docs: [docs/](docs/). Start with [ARCHITECTURE.md](docs/ARCHITECTURE.md).
 ## Phase 0 — Design (done)
 
 - [x] Architecture, services, data model ([ARCHITECTURE.md](docs/ARCHITECTURE.md))
-- [x] Encryption design ([ENCRYPTION.md](docs/ENCRYPTION.md))
+- [x] Security model ([SECURITY.md](docs/SECURITY.md)); E2E dropped for the Discord model on 2026-11-30
 - [x] P2P media and NAT traversal plan ([P2P_MEDIA.md](docs/P2P_MEDIA.md))
 - [x] Server API and gateway frames ([PROTOCOL.md](docs/PROTOCOL.md))
 - [x] Docker deployment, storage paths, tunnel, edge relay ([DEPLOYMENT.md](docs/DEPLOYMENT.md))
 - [x] UI layout and design tokens ([UI.md](docs/UI.md))
 
-## Phase 1 — Server (#1, sub-issues #2–#17, #22, #23)
+## Phase 1 — Server (#1)
 
-- [ ] Workspace skeleton: `bu-proto`, `bu-server`; config from `.env`; `BU_SERVICES` selection
-- [ ] Dockerfile (multi-stage, non-root UID 10001) and compose healthchecks
-- [ ] Postgres schema and migrations (users, devices, keys, guilds, channels, members, invites, messages, attachments, read states, to-device queue)
-- [ ] auth: register, login, refresh rotation, logout, devices
-- [ ] auth: key directory (upload, query, claim) and key backup
-- [ ] api: guilds, channels, members, invites, DMs
-- [ ] api: messages (ciphertext store, history pages, edit, delete, read states)
-- [ ] gateway: WebSocket, identify, heartbeat, fan-out, presence, typing
-- [ ] gateway: ToDevice queue and Signal relay for calls
-- [ ] event bus: in-process, Valkey pub/sub for multi-node
-- [ ] media: chunked encrypted upload, Range download; `BU_STORAGE=local` (`BU_MEDIA_DIR`) or `s3` (multipart, optional signed downloads)
-- [ ] search: user and channel directory (pg_trgm)
-- [ ] TURN credentials endpoint and edge coturn stack
-- [ ] Rate limiting, request size limits, structured logs to `BU_LOG_DIR`
-- [ ] Integration tests against Postgres in Docker
-- [ ] Backup and restore script (`pg_dump` to `BU_BACKUP_PATH`)
-- [ ] admin: users, password reset (forced change), disable, promote, settings, stats, audit
-- [ ] admin: SMTP settings (encrypted with `BU_SECRETS_KEY`), test email; email reset, verification, new-device alerts
+- [ ] Workspace skeleton: `bu-proto`, `bu-server`; config from `.env`; `BU_SERVICES` selection (#2)
+- [ ] Dockerfile (multi-stage, non-root UID 10001) and compose healthchecks (#3)
+- [ ] Postgres schema and migrations (#4)
+- [ ] auth: register, login, refresh rotation, logout, devices (#5)
+- [ ] auth: admin-configured GitHub / Google OAuth, email domain allowlist (#25)
+- [ ] users: profile, password change, account delete, relationships (#26)
+- [ ] api: guilds, channels, members, invites, DMs, group DMs (#7)
+- [ ] api: messages (store, history pages, edit, delete, reactions, pins) (#8)
+- [ ] api: read receipts, seen by / seen at (#28)
+- [ ] gateway: WebSocket JSON frames, identify, heartbeat, fan-out, presence, typing, send and ack (#9)
+- [ ] gateway: call signaling relay (#10)
+- [ ] event bus: in-process, Valkey pub/sub for multi-node (#11)
+- [ ] media: chunked upload, Range download; `BU_STORAGE=local` or `s3` (#12)
+- [ ] search: users, channels, message full-text (#13)
+- [ ] OpenAPI spec and Swagger UI at `/api/docs` (#27)
+- [ ] TURN credentials endpoint and edge coturn stack (#14)
+- [ ] Rate limiting, request size limits, structured logs to `BU_LOG_DIR` (#15)
+- [ ] Integration tests against Postgres in Docker (#16)
+- [ ] Backup and restore script (`pg_dump` to `BU_BACKUP_PATH`) (#17)
+- [ ] admin: users, password reset (forced change), disable, promote, settings, stats, audit (#22)
+- [ ] admin: SMTP settings (encrypted with `BU_SECRETS_KEY`), test email; forgot password, verification, new-device alerts (#23)
+- [x] ~~auth: key directory and key backup~~ (#6, dropped with E2E)
 
-## Phase 2 — Client core and crypto (#18)
+## Phase 2 — Client core (#18)
 
-- [ ] `bu-crypto`: Olm/Megolm wrapper (vodozemac), key backup crypto, tests
-- [ ] `bu-client`: REST + gateway client, local store, sync, multi-device restore
+- [ ] `bu-client`: REST + gateway client, local store, sync
 
 ## Phase 3 — UI (desktop + web, Dioxus) (#19)
 
 - [ ] App shell: rail, sidebar, chat, member list with design tokens
 - [ ] Auth screens, guild and channel flows, DMs, messages, attachments
 - [ ] Settings: profile, devices, appearance
-- [ ] Admin panel screens; recovery key at signup
+- [ ] Admin panel screens (sign-in providers, domains, users)
 
 ## Phase 4 — P2P media (#20)
 
-- [ ] Signaling over encrypted `Signal` frames, DTLS fingerprint check
+- [ ] Signaling over `signal` gateway frames; safety-word fingerprint check
 - [ ] Web media engine (browser WebRTC)
 - [ ] Spike: encoded video to webview via WebCodecs on WebKitGTK, WebView2, WKWebView (UI.md §2, #24)
 - [ ] Native media engine (str0m, PipeWire/WGC/SCK capture, hardware encode)
@@ -60,7 +63,7 @@ Design docs: [docs/](docs/). Start with [ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Phase 5 — Android (Kotlin, future) (#21)
 
-- [ ] UniFFI bindings for `bu-client` and `bu-crypto`
+- [ ] UniFFI bindings for `bu-client`
 - [ ] Compose UI
 
 ## Open questions

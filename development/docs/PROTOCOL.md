@@ -1,7 +1,11 @@
 # Server protocol
 
-Design of the `bu-server` API. All bodies carrying user content are ciphertext;
-the server validates shape, size and membership only.
+Design of the `bu-server` API. The server stores message content (Discord
+model, see [SECURITY.md](SECURITY.md)). Live updates go over the WebSocket
+gateway; REST is for history, setup and anything that needs a response body.
+
+Interactive docs: Swagger UI at `/api/docs`, spec at `/api/openapi.json`
+(generated from code with `utoipa`; gateway frames appear as schemas).
 
 ## 1. Conventions
 
@@ -11,60 +15,100 @@ the server validates shape, size and membership only.
 - Refresh tokens: opaque 32 random bytes, stored hashed (SHA-256), rotated on
   every use. Reuse of a rotated token revokes that device session.
 - Errors: `{"code": "not_found", "message": "..."}` with the matching HTTP status.
-- Pagination: `?before=<message id>&limit=50` (max 100), newest first.
+- Pagination: `?before=<message id>` or `?after=<message id>`, `&limit=50`
+  (max 100), newest first.
 - Rate limits per user and per IP (token bucket, in memory; Valkey when split).
 
 ## 2. Endpoints by service
 
 ### auth
 
+Details in [AUTH.md](AUTH.md).
+
 | Method | Path | Purpose |
 |---|---|---|
-| POST | `/api/auth/register` | username, `login_key` (client Argon2id of password), device keys → tokens |
-| POST | `/api/auth/login` | username, `login_key`, new device keys → tokens |
+| GET | `/api/auth/providers` | enabled sign-in methods and registration mode (public) |
+| POST | `/api/auth/register` | username, password, optional email, display name, invite, device name → tokens |
+| POST | `/api/auth/login` | username or email, password, device name → tokens |
 | POST | `/api/auth/refresh` | refresh token → new pair |
 | POST | `/api/auth/logout` | revoke current device session |
-| GET | `/api/users/@me` | profile, settings |
-| PATCH | `/api/users/@me` | display name, avatar blob id, settings |
-| GET | `/api/devices` | list own devices |
-| DELETE | `/api/devices/{id}` | sign out a device remotely |
-| POST | `/api/keys/upload` | identity keys, one-time keys |
-| POST | `/api/keys/query` | user ids → device identity keys |
-| POST | `/api/keys/claim` | (user, device) → one one-time key each |
-| GET/PUT | `/api/keys/backup` | encrypted Megolm key backup blob, password-, recovery- and escrow-wrapped backup keys, versioned |
-| POST | `/api/auth/set-password` | forced after reset: new `login_key` + backup key re-wrapped under it; the response of the preceding login carries the escrow-unsealed backup key once |
+| POST | `/api/auth/set-password` | forced after admin reset: new password → fresh tokens |
+| POST | `/api/auth/forgot` | email → reset link (needs SMTP; always 204) |
+| POST | `/api/auth/reset` | reset token + new password |
+| GET | `/api/auth/oauth/{provider}/start` | `?redirect_uri=` → 302 to GitHub / Google |
+| GET | `/api/auth/oauth/{provider}/callback` | provider callback → 302 to client with one-time code |
+| POST | `/api/auth/oauth/exchange` | one-time code + device name → tokens |
 | GET | `/api/turn/credentials` | time-limited coturn credentials (HMAC of `expiry:user`) when enabled |
 
-The server hashes `login_key` again with Argon2id, so a database leak does not
-expose even the client-derived key.
+Token response: `{access_token, refresh_token, expires_in, user, must_change_password}`.
+
+### users
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/users/@me` | own profile (with email, flags) |
+| PATCH | `/api/users/@me` | username, display name, avatar blob, banner colour, bio, custom status, email |
+| PUT | `/api/users/@me/password` | change password (`current_password` required unless none is set); revokes other sessions |
+| DELETE | `/api/users/@me` | delete account (password confirm when one is set) |
+| GET | `/api/users/{id}` | public profile and relationship |
+| GET | `/api/users/@me/channels` | DMs and group DMs, ordered by last message |
+| GET | `/api/users/@me/relationships` | friends, pending in/out, blocked |
+| POST | `/api/users/@me/relationships` | `{username}` → send friend request |
+| PUT | `/api/users/@me/relationships/{user}` | `{type: "friend"}` send or accept, `{type: "block"}` block |
+| DELETE | `/api/users/@me/relationships/{user}` | unfriend, cancel, decline or unblock |
+| GET | `/api/devices` | list own devices (sessions) |
+| DELETE | `/api/devices/{id}` | sign out a device remotely |
 
 ### api
 
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/api/guilds` | guilds of the current user |
-| POST | `/api/guilds` | create guild (default `general` text and `Lounge` voice channel) |
-| GET/PATCH/DELETE | `/api/guilds/{id}` | read, edit (owner/admin), delete (owner) |
-| GET | `/api/guilds/{id}/channels` | channel tree |
-| POST | `/api/guilds/{id}/channels` | create text, voice or category |
-| PATCH/DELETE | `/api/channels/{id}` | edit, delete |
+| POST | `/api/guilds` | create guild (default `Text Channels` / `general` and `Voice Channels` / `Lounge`) |
+| GET/PATCH/DELETE | `/api/guilds/{id}` | read, edit (owner), delete (owner) |
+| GET | `/api/guilds/{id}/channels` | channel list (categories, text, voice; `parent_id`, `position`) |
+| POST | `/api/guilds/{id}/channels` | create text, voice or category (owner) |
+| GET/PATCH/DELETE | `/api/channels/{id}` | read, edit, delete |
 | GET | `/api/guilds/{id}/members` | member list |
-| DELETE | `/api/guilds/{id}/members/{user}` | leave or kick |
-| POST | `/api/guilds/{id}/invites` | create invite (max uses, expiry) |
+| PATCH | `/api/guilds/{id}/members/@me` | own nickname |
+| DELETE | `/api/guilds/{id}/members/{user}` | leave (self) or kick (owner) |
+| GET/POST | `/api/guilds/{id}/invites` | list, create invite (max uses, expiry) |
+| GET | `/api/invites/{code}` | invite preview (guild name, member count) |
 | POST | `/api/invites/{code}` | join guild |
-| POST | `/api/dms` | open DM or group DM with user ids |
-| GET | `/api/channels/{id}/messages` | history page (ciphertext) |
-| POST | `/api/channels/{id}/messages` | send `{id, sender_device, session_id, ciphertext}` |
-| PATCH/DELETE | `/api/channels/{id}/messages/{mid}` | edit (new ciphertext), delete |
-| PUT | `/api/channels/{id}/read` | read state up to a message id |
+| DELETE | `/api/invites/{code}` | revoke (owner or creator) |
+| POST | `/api/dms` | open DM (one user, reuses existing) or group DM (2–9 users, name) |
+| PUT/DELETE | `/api/channels/{id}/recipients/{user}` | add to / remove from group DM (owner, or self to leave) |
+
+### messages
+
+Message: `{id, channel_id, author, content, attachments, reply_to, reactions,
+pinned, edited_at, created_at, nonce}`. `content` up to 4000 chars;
+`attachments` are blob ids from `media` with name, size, content type.
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/channels/{id}/messages` | history page |
+| POST | `/api/channels/{id}/messages` | send `{content, attachments, reply_to, nonce}` (also over the gateway) |
+| PATCH | `/api/channels/{id}/messages/{mid}` | edit content (author) |
+| DELETE | `/api/channels/{id}/messages/{mid}` | delete (author, or guild owner) |
+| PUT/DELETE | `/api/channels/{id}/messages/{mid}/reactions/{emoji}` | add / remove own reaction |
+| GET | `/api/channels/{id}/pins` | pinned messages |
+| PUT/DELETE | `/api/channels/{id}/pins/{mid}` | pin / unpin |
+| PUT | `/api/channels/{id}/read` | mark read up to a message (also over the gateway) |
+| GET | `/api/channels/{id}/read-states` | every member's last read message and time (renders "seen by") |
+| GET | `/api/channels/{id}/messages/{mid}/receipts` | who has seen this message and when |
+
+Read receipts: a user has *seen* message M when their read state in that
+channel points at M or a later message. `seen_at` is the time they marked it.
+Each mark publishes `read_state_update` to channel members.
 
 ### media
 
 | Method | Path | Purpose |
 |---|---|---|
-| POST | `/api/media/uploads` | start upload: total size → upload id |
-| PUT | `/api/media/uploads/{id}/{n}` | chunk n (≤ 8 MiB, fits Cloudflare limits) |
-| POST | `/api/media/uploads/{id}/complete` | finalise → blob id |
+| POST | `/api/media/uploads` | start: `{filename, content_type, size}` → upload id |
+| PUT | `/api/media/uploads/{id}/{n}` | chunk n, in order from 0 (≤ 8 MiB, fits Cloudflare limits) |
+| POST | `/api/media/uploads/{id}/complete` | finalise → attachment `{id, filename, content_type, size}` |
 | GET | `/api/media/{blob}` | download (supports `Range`) |
 
 Storage backend is chosen by `BU_STORAGE` and hidden behind the `object_store`
@@ -72,12 +116,11 @@ crate, so handlers do not care which one runs:
 
 | `BU_STORAGE` | Where blobs go | Upload | Download |
 |---|---|---|---|
-| `local` | `BU_MEDIA_DIR/<first 2 hex>/<blob id>` (host path `BU_MEDIA_PATH`) | chunks appended to a temp file, renamed on complete | server streams with `Range` |
+| `local` | `BU_MEDIA_DIR/<first 2 hex>/<blob id>` (host path `BU_MEDIA_PATH`) | multipart upload into the local store | server streams with `Range` |
 | `s3` | `s3://$S3_BUCKET/<first 2 hex>/<blob id>` | each chunk becomes an S3 multipart part (min part 5 MiB, chunk 8 MiB fits) | server streams, or `302` to a signed URL when `S3_PRESIGNED_DOWNLOADS=true` |
 
-Blobs are already client-encrypted, so a public or third-party bucket learns
-nothing but sizes. Migration between backends: `bu-server storage migrate
---from local --to s3` copies every blob and keeps ids (phase 2 tool).
+Blobs are readable by whoever holds the bucket: keep it private. Migration
+between backends: `bu-server storage migrate --from local --to s3` (phase 2 tool).
 
 ### search
 
@@ -85,8 +128,7 @@ nothing but sizes. Migration between backends: `bu-server storage migrate
 |---|---|---|
 | GET | `/api/search/users?q=` | username / display name (pg_trgm) |
 | GET | `/api/search/guilds/{id}/channels?q=` | channel names in a guild |
-
-Message content search runs on the client over decrypted local data.
+| GET | `/api/search/messages?q=&channel_id=&guild_id=` | full-text message search in channels the user can read |
 
 ### admin
 
@@ -95,25 +137,24 @@ becomes admin; admins can promote others. All routes need `is_admin`.
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/api/admin/users?q=` | list and search users, devices, last seen |
-| POST | `/api/admin/users/{id}/reset-password` | set temporary password; next login shows the forced *Set new password* screen and restores history via escrow (ENCRYPTION §5) |
+| GET/PUT | `/api/admin/auth` | sign-in providers (password, GitHub, Google), allowed email domains, registration mode ([AUTH.md](AUTH.md)) |
+| GET | `/api/admin/users?q=` | list and search users, device count, last seen |
+| POST | `/api/admin/users/{id}/reset-password` | set temporary password; next login forces *Set new password*; history is kept |
 | POST | `/api/admin/users/{id}/disable` / `enable` | block or restore login, drop live sessions |
 | DELETE | `/api/admin/users/{id}` | delete account |
 | PUT | `/api/admin/users/{id}/admin` | grant or revoke admin |
-| GET/PUT | `/api/admin/settings` | registration mode (open, invite-only, closed), upload limit, TURN toggle |
+| GET/PUT | `/api/admin/settings` | upload limit, TURN toggle |
 | GET/PUT | `/api/admin/smtp` | host, port, TLS mode, username, password (write-only), from address |
 | POST | `/api/admin/smtp/test` | send a test email |
-| GET | `/api/admin/stats` | users, guilds, storage used in `BU_MEDIA_DIR`, DB size |
+| GET | `/api/admin/stats` | users, guilds, messages, storage used, DB size |
 | GET | `/api/admin/audit` | admin action log |
 
-SMTP credentials and other secrets set in the panel are stored in
-`server_settings`, encrypted with XChaCha20-Poly1305 under `BU_SECRETS_KEY` from
-`.env`. Settings in the database override `.env` defaults.
+Secrets set in the panel (OAuth client secrets, SMTP password) are stored in
+`server_settings`, encrypted with XChaCha20-Poly1305 under `BU_SECRETS_KEY`.
+Settings in the database override `.env` defaults.
 
-Email uses (when SMTP is configured): password reset link
-(`POST /api/auth/forgot`, `POST /api/auth/reset`, single-use token, 30 min),
-email verification, invite by email, new-device sign-in alert. Users add an
-optional email in profile settings.
+Email uses (when SMTP is configured): password reset link (single-use token,
+30 min), email verification, invite by email, new-device sign-in alert.
 
 ### health
 
@@ -122,40 +163,62 @@ Docker healthcheck.
 
 ## 3. Gateway
 
-`GET /api/gateway` upgrades to WebSocket. Frames are binary postcard-encoded
-enums from `bu-proto`.
+`GET /api/gateway` upgrades to WebSocket. Frames are JSON text messages:
 
-Client → server:
+```json
+{"op": "identify", "d": {"token": "<access JWT>"}}
+{"t": "message_create", "s": 42, "d": {"id": "...", "content": "hi"}}
+```
 
-| Frame | Fields |
+The first is client → server, the second server → client. The client must send
+`identify` within 10 s, then `heartbeat` every 30 s (Cloudflare closes idle
+sockets at ~100 s). A socket silent for 75 s is closed. `s` is a per-connection
+sequence number.
+
+Client → server (`op`):
+
+| Op | Fields |
 |---|---|
-| `Identify` | access token |
-| `Heartbeat` | seq (every 30 s; Cloudflare closes idle sockets at ~100 s) |
-| `Typing` | channel id |
-| `Presence` | online / idle / dnd / invisible |
-| `ToDevice` | target user + device, Olm ciphertext (key shares) |
-| `Signal` | target user + device, call id, Olm ciphertext (SDP / ICE / hangup) |
-| `VoiceState` | join or leave voice channel, mute, deafen, video, screen |
+| `identify` | `token` |
+| `heartbeat` | `seq` (last `s` seen) |
+| `typing` | `channel_id` |
+| `presence` | `status`: online / idle / dnd / invisible |
+| `send_message` | `channel_id`, `content`, `attachments`, `reply_to`, `nonce` |
+| `ack` | `channel_id`, `message_id` (mark read) |
+| `signal` | `to_user`, `to_device` (optional), `call_id`, `payload` (SDP / ICE / hangup JSON) |
+| `voice_state` | `channel_id` or null, `mute`, `deaf`, `video`, `screen` |
 
-Server → client:
+Server → client (`t`):
 
-| Frame | Fields |
+| Event | Data |
 |---|---|
-| `Ready` | user, guild list, channel tree, read states, presences |
-| `HeartbeatAck` | seq |
-| `MessageCreate` / `MessageUpdate` / `MessageDelete` | channel, message envelope |
-| `Typing`, `PresenceUpdate`, `VoiceStateUpdate` | |
-| `GuildCreate` / `GuildUpdate` / `GuildDelete`, `ChannelCreate` / `ChannelUpdate` / `ChannelDelete`, `MemberAdd` / `MemberRemove` | |
-| `ToDevice`, `Signal` | sender user + device, ciphertext |
-| `Resync` | client fell behind; refetch over REST |
+| `ready` | user, guilds with channels, DM channels, relationships, read states, presences, session id |
+| `heartbeat_ack` | `seq` |
+| `message_create` / `message_update` / `message_delete` | message, or `{id, channel_id}` |
+| `reaction_add` / `reaction_remove` | `{channel_id, message_id, user_id, emoji}` |
+| `pins_update` | `{channel_id}` |
+| `read_state_update` | `{channel_id, user_id, message_id, seen_at}` |
+| `typing_start` | `{channel_id, user_id, at}` (clients expire after 10 s) |
+| `presence_update` | `{user_id, status}` |
+| `voice_state_update` | voice state |
+| `guild_create` / `guild_update` / `guild_delete` | guild |
+| `channel_create` / `channel_update` / `channel_delete` | channel (DM channels included) |
+| `member_add` / `member_update` / `member_remove` | `{guild_id, member}` |
+| `relationship_add` / `relationship_remove` | relationship |
+| `user_update` | public profile of a user you share a guild, DM or friendship with |
+| `signal` | `from_user`, `from_device`, `call_id`, `payload` |
+| `error` | `{code, message, nonce}` for a failed op |
+| `resync` | client fell behind; refetch over REST |
 
-Delivery: frames for offline devices are not queued, except `ToDevice`. Those
-wait in a `to_device_queue` table until the device acknowledges them, because
-lost key shares make messages unreadable.
+`send_message` answers with the same `message_create` every member gets; the
+sender matches it by `nonce`.
+
+Delivery: events for offline devices are not queued. On reconnect the client
+gets `ready` and fetches history pages after its last known message id.
 
 ## 4. Event bus
 
-Every write publishes `{audience, frame}`, where the audience is a user, device,
-guild or channel. Gateway nodes subscribe and push to matching sockets. Monolith
-mode uses an in-process `tokio::sync::broadcast`; with `VALKEY_URL` set, the bus
-uses the Valkey pub/sub channel `bu:events`.
+Every write publishes `{audience, event}`, where the audience is a user, a
+guild or a channel (DM recipients). Gateway nodes subscribe and push to
+matching sockets. Monolith mode uses an in-process `tokio::sync::broadcast`;
+with `VALKEY_URL` set, the bus uses the Valkey pub/sub channel `bu:events`.

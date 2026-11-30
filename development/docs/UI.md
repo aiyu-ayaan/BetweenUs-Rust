@@ -33,7 +33,7 @@ app uses all of these constantly.
 
 Why Dioxus over Leptos + Tauri: on desktop, Dioxus runs the app logic as
 **native Rust** and sends only DOM edits to the webview. So `bu-client`,
-`bu-crypto`, SQLite, tokio and the native media engine run at full native speed
+SQLite, tokio and the native media engine run at full native speed
 with direct calls. With Leptos + Tauri, the UI logic runs as WASM inside the
 webview and reaches native code over IPC. Tauri's plugin set (updater, tray,
 deep links) is more mature; Dioxus reuses the same `wry`/`tao` stack, and the
@@ -140,15 +140,16 @@ Tokens live in `crates/bu-app/assets/main.css`. Components never use raw hex.
 
 | Feature | Phase |
 |---|---|
-| Login / register / recovery passphrase | 1 |
+| Login / register, GitHub and Google buttons, forgot password | 1 |
 | Server rail, create and join server via invite | 1 |
 | Categories, text and voice channels | 1 |
 | DMs and group DMs | 1 |
 | Messages: send, edit, delete, reply, attachments, typing, unread | 1 |
 | Voice/video call, screen share, watch-together | 2 |
 | Roles and permissions UI | 2 |
-| Device verification (emoji compare) | 2 |
-| Reactions, threads, pins | 3 |
+| Call safety words (fingerprint compare) | 2 |
+| Reactions, pins, read receipts (seen by) | 1 |
+| Threads | 3 |
 | Settings: profile, devices, audio/video, appearance | 1–2 |
-| Recovery key at signup, restore with recovery key | 1 |
-| Admin panel: users, password reset, registration mode, SMTP, stats, audit | 1 |
+| Friends: requests, block | 1 |
+| Admin panel: sign-in providers, email domains, users, password reset, registration mode, SMTP, stats, audit | 1 |

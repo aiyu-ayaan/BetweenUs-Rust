@@ -1,6 +1,6 @@
 # BetweenUs
 
-Self-hostable, end-to-end encrypted chat and calling app with a Discord-style
+Self-hostable chat and calling app with a Discord-style
 layout (servers, channels, DMs, voice rooms). Calls, video, screen share and
 watch-together run peer to peer. Rust everywhere: server, client core, and the
 Dioxus UI for desktop + web. Android (Kotlin) is future scope.
@@ -14,7 +14,8 @@ Status: **Phase 0 (design) done. Phase 1 (server) next.** No code yet.
 | `development/TODO.md` | roadmap; mirrors the GitHub board |
 | `development/docs/ARCHITECTURE.md` | crates, services, data model, decisions |
 | `development/docs/PROTOCOL.md` | REST endpoints, gateway frames, event bus |
-| `development/docs/ENCRYPTION.md` | Olm/Megolm, devices, key backup, threat model |
+| `development/docs/SECURITY.md` | security model (Discord-style, server reads content), threat model, recovery |
+| `development/docs/AUTH.md` | sign-in providers (password, GitHub, Google), domain allowlist, OAuth flow |
 | `development/docs/P2P_MEDIA.md` | ICE, no SFU, opt-in relay, screen share, watch-together |
 | `development/docs/DEPLOYMENT.md` | Docker stacks, storage paths, Cloudflare Tunnel, edge VM |
 | `development/docs/UI.md` | UI framework research and choice, layout, design tokens, feature map |
@@ -22,16 +23,17 @@ Status: **Phase 0 (design) done. Phase 1 (server) next.** No code yet.
 | `docker-compose.yml` | home stack: server, postgres, cloudflared (profile `tunnel`) |
 | `deploy/edge/docker-compose.yml` | edge VM: coturn (STUN + fallback relay) |
 
-Planned crates (ARCHITECTURE §2): `bu-proto`, `bu-crypto`, `bu-client`,
+Planned crates (ARCHITECTURE §2): `bu-proto`, `bu-client`,
 `bu-app`, `bu-server` (modules `auth`, `api`, `gateway`, `media`, `search`, `admin`, `bus`).
 
 ## Fixed decisions (do not change without the owner)
 
-- The server stores only ciphertext and routes signaling. Exception: escrowed backup
-  keys (see the admin bullet below).
+- Discord model (owner decision 2026-11-30): the server stores message content and
+  attachments readable by the server, so users sign in anywhere (password, GitHub,
+  Google), reset a forgotten password and keep all history. No E2E (SECURITY.md).
 - Media is direct P2P, no SFU. The relay (coturn on the edge VM) is an opt-in fallback only.
 - Text is hybrid: P2P data channel when online, always also stored on the server
-  as ciphertext so every device syncs history.
+  so every device syncs history.
 - One binary runs all services; `BU_SERVICES` selects a subset to split later.
 - Postgres is the only required store. Valkey only when the gateway is multi-node.
 - Media storage: `BU_STORAGE=local` (host path) or `s3` (any S3-compatible), via `object_store`.
@@ -44,10 +46,10 @@ Planned crates (ARCHITECTURE §2): `bu-proto`, `bu-crypto`, `bu-client`,
 - Hosting: app + DB on the owner's home server, public via Cloudflare Tunnel
   (HTTP/WSS only). A 1 GB Oracle VM runs coturn, because UDP cannot pass the tunnel.
 - Cloudflare limits shape the API: uploads chunked at 8 MiB, gateway heartbeat every 30 s.
-- Admin panel resets passwords and configures SMTP. After a reset the user gets a
-  forced *Set new password* screen and keeps all history: the backup key is also
-  sealed to a server escrow key (`BU_ESCROW_KEY`). Owner accepted the trade-off
-  that the operator holding that key can decrypt history (ENCRYPTION §5).
+- Admin panel configures sign-in providers (password default, GitHub, Google), email
+  domain allowlist, SMTP, and resets passwords. After a reset the user gets a forced
+  *Set new password* screen; history is untouched.
+- Live updates go over the WebSocket gateway (JSON frames); Swagger UI at `/api/docs`.
 - The UI copies Discord's layout only: own name, colours, icons. No Discord assets.
 
 ## Commands (once Phase 1 lands)
