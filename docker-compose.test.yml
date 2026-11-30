@@ -1,0 +1,18 @@
+# Postgres for `cargo test` (integration tests create one database per test).
+name: betweenus-test
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: betweenus
+      POSTGRES_PASSWORD: betweenus
+      POSTGRES_DB: betweenus
+    ports:
+      - "55432:5432"
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U betweenus"]
+      interval: 2s
+      retries: 20

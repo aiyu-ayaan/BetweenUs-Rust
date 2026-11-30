@@ -5,7 +5,7 @@ layout (servers, channels, DMs, voice rooms). Calls, video, screen share and
 watch-together run peer to peer. Rust everywhere: server, client core, and the
 Dioxus UI for desktop + web. Android (Kotlin) is future scope.
 
-Status: **Phase 0 (design) done. Phase 1 (server) next.** No code yet.
+Status: **Phase 0 (design) done. Phase 1 (server) in progress.**
 
 ## Where things are
 
@@ -54,15 +54,19 @@ Planned crates (ARCHITECTURE §2): `bu-proto`, `bu-crypto`, `bu-client`,
 - Live updates go over the WebSocket gateway (JSON frames); Swagger UI at `/api/docs`.
 - The UI copies Discord's layout only: own name, colours, icons. No Discord assets.
 
-## Commands (once Phase 1 lands)
+## Commands
 
 ```bash
-cp .env.example .env
+cp .env.example .env                    # then set the secrets
 docker compose up -d                    # server + postgres
 docker compose --profile tunnel up -d   # plus cloudflared
-cargo test --workspace
-cargo clippy --workspace -- -D warnings
+# tests need Postgres on :55432
+docker compose -f docker-compose.test.yml up -d
+DATABASE_URL=postgres://betweenus:betweenus@localhost:55432/betweenus cargo test --workspace
+cargo clippy --workspace --all-targets -- -D warnings
 ```
+
+Swagger UI: `http://localhost:8080/api/docs`.
 
 ## Working rules
 

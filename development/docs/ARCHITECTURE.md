@@ -38,6 +38,8 @@ Targets:
 Cargo.toml                 workspace
 .env.example               every config key, documented
 docker-compose.yml         home stack: server, Postgres, cloudflared
+docker-compose.test.yml    Postgres for integration tests (port 55432)
+Dockerfile                 bu-server image, non-root UID 10001
 deploy/edge/               edge VM stack: coturn (STUN + fallback relay)
 crates/
   bu-proto/                wire types: REST bodies, gateway frames, IDs

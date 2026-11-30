@@ -1,0 +1,7 @@
+target
+data
+.git
+.env
+development
+deploy
+.claude
