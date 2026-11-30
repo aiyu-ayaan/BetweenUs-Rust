@@ -145,8 +145,8 @@ to run yet; use the Swagger UI. In `.env`, quote values that contain spaces.
 #### Demo users
 
 ```bash
-scripts/demo-users.sh      # test1@betweenus.com
-scripts/demo-users.sh 5    # test1@betweenus.com … test5@betweenus.com
+scripts/demo-users.sh      # the next free test<N>@betweenus.com
+scripts/demo-users.sh 5    # make sure test1@betweenus.com … test5@betweenus.com exist
 ```
 
 **All demo users have the password `Admin@123`.** Sign in with the email or the
