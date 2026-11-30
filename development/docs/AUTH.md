@@ -36,11 +36,11 @@ over TLS; the server stores Argon2id. Login accepts username or email.
 client                      bu-server                         GitHub/Google
   | GET /api/auth/oauth/{p}/start?redirect_uri=R      |
   |-------------------------->| store state, PKCE verifier, R (10 min)
-  |<-- 302 provider authorize URL --------------------|-------------->|
+  |<-- 303 provider authorize URL --------------------|-------------->|
   |                           |<-- GET /callback?code&state ----------|
   |                           | exchange code (+verifier), fetch verified email
   |                           | find identity -> or link by verified email -> or create user
-  |<-- 302 R?code=<one-time login code> (60 s) -------|
+  |<-- 303 R?code=<one-time login code> (60 s) -------|
   | POST /api/auth/oauth/exchange {code, device_name} |
   |<-- tokens ----------------|
 ```
@@ -48,9 +48,9 @@ client                      bu-server                         GitHub/Google
 - Provider callback URL to register in GitHub/Google:
   `${BU_PUBLIC_URL}/api/auth/oauth/{github|google}/callback`.
 - `redirect_uri` allowlist: starts with `BU_PUBLIC_URL`, loopback
-  `http://127.0.0.1:<port>/` or `http://localhost:<port>/` (desktop, RFC 8252),
-  or the `betweenus:` custom scheme. Anything else is refused, so a login code
-  cannot leak to another site.
+  `http://127.0.0.1:<port>/`, `http://localhost:<port>/` or `http://[::1]:<port>/`
+  (desktop, RFC 8252), or the `betweenus:` custom scheme. Anything else is
+  refused, so a login code cannot leak to another site.
 - Errors come back as `R?error=<code>` (`domain_not_allowed`,
   `registration_closed`, `provider_disabled`, `email_unverified`, `oauth_failed`).
 - Account linking: an OAuth identity `(provider, subject)` maps to one user. On
@@ -72,5 +72,5 @@ client re-seals the password factor with the new password.
   the user, so disable and delete take effect at once.
 - Refresh token rotation with reuse detection (reuse revokes that device).
 - `must_change_password` (after an admin reset): every route except
-  `POST /api/auth/set-password`, `GET /api/users/@me` and logout answers
-  `403 password_change_required`.
+  `POST /api/auth/set-password`, `GET /api/users/@me`, `DELETE /api/users/@me`
+  and `POST /api/auth/logout` answers `403 password_change_required`.

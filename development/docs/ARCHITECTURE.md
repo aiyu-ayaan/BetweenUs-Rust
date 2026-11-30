@@ -108,7 +108,7 @@ Core tables (see `crates/bu-server/migrations/`):
 |---|---|
 | `users` | id, username, display name, optional email, Argon2id password hash (null for OAuth-only), profile, `is_admin`, `disabled`, `must_change_password` |
 | `oauth_identities` | (provider, subject) → user, provider email |
-| `oauth_states`, `login_codes` | short-lived OAuth state + PKCE verifier; one-time login codes |
+| `oauth_states`, `one_time_codes` | short-lived OAuth state + PKCE verifier; one-time OAuth login codes and password reset tokens (SHA-256) |
 | `devices` | one per install: name, X25519 public key, revoked at, last seen |
 | `account_vaults` | per user: keyring generation, identity public key, keyring sealed under the master key |
 | `vault_factors` | doors to the master key: password, passphrase, recovery code, device grant, escrow |
@@ -150,10 +150,10 @@ Details in [ENCRYPTION.md](ENCRYPTION.md); sign-in in [AUTH.md](AUTH.md).
 
 | Service | Module | Responsibilities | Scales by |
 |---|---|---|---|
-| auth | `auth` | register, login, OAuth, refresh, devices, password reset email | stateless |
+| auth | `auth`, `users` | register, login, OAuth, refresh, devices, profile, password reset email | stateless |
 | e2ee | `e2ee` | vaults, escrow, factors, grants, channel key directory | stateless |
 | admin | `admin` | user management, password reset, settings, SMTP, stats, audit | stateless |
-| api | `api` | users, relationships, guilds, channels, members, invites, DMs, messages, receipts | stateless |
+| api | `chat` | relationships, guilds, channels, members, invites, DMs, messages, receipts | stateless |
 | gateway | `gateway` | WebSocket sessions, fan-out, presence, typing, signaling relay | bus between nodes |
 | media | `media` | encrypted blob upload and download; `BU_STORAGE=local` or `s3` | disk or any S3-compatible store |
 | search | `search` | user, guild and channel directory search (metadata only) | stateless |

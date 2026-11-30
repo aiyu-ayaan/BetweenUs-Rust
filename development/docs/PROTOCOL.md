@@ -37,12 +37,12 @@ Details in [AUTH.md](AUTH.md).
 | POST | `/api/auth/set-password` | forced after admin reset: new password → fresh tokens (client then re-seals the vault password factor) |
 | POST | `/api/auth/forgot` | email → reset link (needs SMTP; always 204) |
 | POST | `/api/auth/reset` | reset token + new password |
-| GET | `/api/auth/oauth/{provider}/start` | `?redirect_uri=` → 302 to GitHub / Google |
-| GET | `/api/auth/oauth/{provider}/callback` | provider callback → 302 to client with one-time code |
+| GET | `/api/auth/oauth/{provider}/start` | `?redirect_uri=` → 303 to GitHub / Google |
+| GET | `/api/auth/oauth/{provider}/callback` | provider callback → 303 to client with one-time code |
 | POST | `/api/auth/oauth/exchange` | one-time code + device name → tokens |
 | GET | `/api/turn/credentials` | time-limited coturn credentials (HMAC of `expiry:user`) when enabled |
 
-Token response: `{access_token, refresh_token, expires_in, user, must_change_password}`.
+Token response: `{access_token, refresh_token, expires_in, device_id, user, must_change_password}`.
 
 ### users
 
